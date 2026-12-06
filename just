@@ -72,7 +72,7 @@ local Theme = {
     WindowBg      = Color3.fromRGB(10, 4, 6),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
-    TextSize      = 15,
+    TextSize      = 17,
 }
 
 -- Selectable themes. "Crimson" is the default look the menu ships with.
@@ -1073,7 +1073,7 @@ function Library:CreateWindow(cfg)
             local Sub = {}
             local sb = New("TextButton", {
                 BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
-                Text = sname, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+                Text = string.upper(sname), Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
                 LayoutOrder = #Tab.Subtabs + 1, Parent = subBar,
             }, { Corner(13) })
 
@@ -1115,9 +1115,9 @@ function Library:CreateWindow(cfg)
                     Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
                     tx = 28
                 end
-                Label({ Text = gname, TextTransparency = 0.5, Size = UDim2.fromOffset(200, 16), Position = UDim2.fromOffset(tx, 0), Parent = holder })
+                Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(COL_W, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 local box = New("Frame", {
-                    Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
+                    Size = UDim2.new(1, 0, 1, -24), Position = UDim2.fromOffset(0, 24),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), Stroke() })
                 local list = New("ScrollingFrame", {

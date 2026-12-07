@@ -1128,12 +1128,6 @@ function Library:CreateWindow(cfg)
         toggleBtn.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then
-                        dragging = false
-                        if not moved then setMenu(not menuOpen) end
-                    end
-                end)
             end
         end)
         UserInputService.InputChanged:Connect(function(input)
@@ -1143,6 +1137,19 @@ function Library:CreateWindow(cfg)
                 if moved then
                     toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
                 end
+            end
+        end)
+        -- Release is detected from a SINGLE InputEnded connection (the same way
+        -- every slider / colour picker in this library does it). The old code
+        -- connected input.Changed on every press instead; because the
+        -- InputObject is one shared instance those handlers piled up, so a single
+        -- tap fired setMenu several times back-to-back and the menu opened then
+        -- instantly closed again (or vice versa) — i.e. tapping did nothing.
+        UserInputService.InputEnded:Connect(function(input)
+            if not dragging then return end
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+                if not moved then setMenu(not menuOpen) end
             end
         end)
     end

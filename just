@@ -344,9 +344,13 @@ function Library:CreateWindow(cfg)
             baseScale = computeScale()
             main.Visible = true
             main.GroupTransparency = 1
-            uiScale.Scale = effScale() * 0.85
-            Tween(main, .6, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-            Tween(uiScale, .72, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
+            uiScale.Scale = effScale() * 0.88
+            -- Rise into place from a little below, keeping the user's drag position.
+            local home = main.Position
+            main.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 34)
+            Tween(main, .5, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+            Tween(main, .8, { Position = home }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            Tween(uiScale, .85, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
                 menuAnimating = false
             end)
         else
@@ -644,13 +648,36 @@ function Library:CreateWindow(cfg)
     -- Title inside a bubble (top-left); the profile picture now lives in the tab column
     local titleStroke = Stroke(Theme.Accent, 0.55)
     local bubble = New("Frame", {
-        Size = UDim2.fromOffset(112, 42), Position = UDim2.fromOffset(80, 12),
+        Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), titleStroke })
-    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -42, 1, 0), Position = UDim2.fromOffset(34, 0), Parent = bubble })
-    local titleCrown = Icon(Icons.crown, 18, Theme.Accent, {
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = bubble })
+    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 23, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(36, 0), Parent = bubble })
+    New("UIStroke", { Color = Theme.Accent, Transparency = 0.35, Thickness = 1, Parent = titleLabel })
+    local titleCrown = Icon(Icons.crown, 19, Theme.Accent, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 13, 0.5, 0), Parent = bubble })
+
+    -- Accent bar tucked under the title, with a highlight that sweeps along it.
+    local titleBar = New("Frame", {
+        Size = UDim2.fromOffset(64, 2), Position = UDim2.fromOffset(36, 33),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bubble,
+    }, { Corner(100) })
+    New("UIGradient", {
+        Color = ColorSequence.new(Theme.Accent),
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+        Parent = titleBar,
+    })
+    local titleShine = New("Frame", {
+        Size = UDim2.fromOffset(16, 2), Position = UDim2.new(0, -16, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = titleBar,
+    }, { Corner(100) })
+    task.spawn(function()
+        while bubble.Parent do
+            titleShine.Position = UDim2.new(0, -16, 0, 0)
+            Tween(titleShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
+            task.wait(2.6)
+        end
+    end)
 
     -- Travels the edge-lightning band around every themed border
     task.spawn(function()
@@ -665,9 +692,15 @@ function Library:CreateWindow(cfg)
     -- Shows only the tab the user is currently on (in its own bubble)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {
-        Size = UDim2.fromOffset(168, 42), Position = UDim2.fromOffset(196, 12),
+        Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(196, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), tabTitleStroke })
+    -- The bubble dissolves into the background as it reaches the search box.
+    local tbFade = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0), NumberSequenceKeypoint.new(1, 1),
+    })
+    New("UIGradient", { Transparency = tbFade, Parent = tabTitleBubble })
+    New("UIGradient", { Color = ColorSequence.new(Theme.Accent), Transparency = tbFade, Parent = tabTitleStroke })
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
 

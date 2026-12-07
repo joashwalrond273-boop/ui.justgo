@@ -1445,7 +1445,7 @@ function Library:CreateWindow(cfg)
                 New("UIGradient", {
                     Rotation = 0,
                     Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, Color3.fromRGB(220, 20, 60)),
+                        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 110)),
                         ColorSequenceKeypoint.new(1, Color3.fromRGB(72, 8, 20)),
                     }),
                     Parent = box,

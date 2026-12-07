@@ -473,6 +473,8 @@ function Library:CreateWindow(cfg)
     })
     -- Edge lightning: a bright band that chases around a rounded border (themed live)
     local themeGlows = {}
+    -- Every menu (group box) border joins in, so they can all share one pulse loop.
+    local boxPulses = {}
     local function glowSequence(accent)
         return ColorSequence.new({
             ColorSequenceKeypoint.new(0.00, accent),
@@ -499,6 +501,41 @@ function Library:CreateWindow(cfg)
         return g
     end
     makeGlow(menuStroke)
+
+    -- Edge lightning: a red, jagged bolt that races around the entire menu border.
+    local lightningStroke = New("UIStroke", {
+        Color = Color3.fromRGB(255, 45, 45), Transparency = 0.1, Thickness = 2,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
+    })
+    local lightningGrad = New("UIGradient", {
+        Rotation = 0,
+        Color = ColorSequence.new(Color3.fromRGB(255, 45, 45)),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 0.97),
+            NumberSequenceKeypoint.new(0.14, 0.97),
+            NumberSequenceKeypoint.new(0.16, 0.00),
+            NumberSequenceKeypoint.new(0.18, 0.97),
+            NumberSequenceKeypoint.new(0.44, 0.97),
+            NumberSequenceKeypoint.new(0.46, 0.00),
+            NumberSequenceKeypoint.new(0.48, 0.97),
+            NumberSequenceKeypoint.new(0.72, 0.97),
+            NumberSequenceKeypoint.new(0.74, 0.00),
+            NumberSequenceKeypoint.new(0.76, 0.97),
+            NumberSequenceKeypoint.new(1.00, 0.97),
+        }),
+        Parent = lightningStroke,
+    })
+    task.spawn(function()
+        local clock = 0
+        while menuBg.Parent do
+            clock += task.wait(0.02)
+            lightningGrad.Rotation = (clock * 320) % 360
+            -- Crackle: the bolt flickers and its stroke width jumps about
+            local flicker = math.abs(math.sin(clock * 21.0)) * math.abs(math.cos(clock * 7.3))
+            lightningStroke.Transparency = 0.05 + (1 - flicker) * 0.4
+            lightningStroke.Thickness = 1.6 + flicker * 2.4
+        end
+    end)
 
     -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
     do
@@ -561,35 +598,15 @@ function Library:CreateWindow(cfg)
     end
     Window.Themes = Themes
 
-    -- Tabs sit in their own rounded bubble, spaced out vertically.
-    -- A profile bubble sits at the very top of the tab column, above the tabs.
-    local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 72
-    local PROFILE_SIZE = 54
+    -- Tabs sit in their own rounded bubble. The profile bubble that used to sit
+    -- above the rail has been removed, so the bubble now reaches the very top.
+    local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 24
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
+        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, Parent = main,
     }, { Corner(28), tabBubbleStroke })
     makeGlow(tabBubbleStroke)
-
-    -- Profile picture in its own circular bubble, above the tab bubble
-    local profileStroke = Stroke(Theme.Accent, 0.55)
-    local profileBubble = New("Frame", {
-        Size = UDim2.fromOffset(PROFILE_SIZE, PROFILE_SIZE),
-        Position = UDim2.fromOffset(RAIL_X + (RAIL_W - PROFILE_SIZE) / 2, 4),
-        BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(100), profileStroke })
-    makeGlow(profileStroke)
-    local avatarImg = cfg.Avatar or Icons.avatar
-    local profilePic = New("ImageLabel", {
-        Size = UDim2.fromOffset(PROFILE_SIZE - 12, PROFILE_SIZE - 12), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.FrameActive, Image = avatarImg, Parent = profileBubble,
-    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
-    if avatarImg == "rbxassetid://0" then
-        pcall(function()
-            profilePic.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
-        end)
-    end
 
     -- Pulsing glow around the tab bubble
     task.spawn(function()
@@ -600,6 +617,22 @@ function Library:CreateWindow(cfg)
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
             tabBubble.BackgroundTransparency = 0.16 - wave * 0.08
+        end
+    end)
+
+    -- The menus (group boxes) get the same treatment as the tab bubble: a chasing
+    -- light band that also breathes in and out. All borders share one loop.
+    task.spawn(function()
+        local clock = 0
+        while main.Parent do
+            clock += task.wait(0.03)
+            local wave = (math.sin(clock * 2.2) + 1) * 0.5
+            for _, s in ipairs(boxPulses) do
+                if s.Parent then
+                    s.Transparency = 0.5 + (1 - wave) * 0.35
+                    s.Thickness = 1 + wave * 1.2
+                end
+            end
         end
     end)
 
@@ -715,18 +748,62 @@ function Library:CreateWindow(cfg)
     local order = 0
     local function nextOrder() order += 1 return order end
 
-    -- Distribute every rail entry evenly so each gap (top edge, between items,
-    -- bottom edge) is identical and the column always fits inside the bubble.
-    local railHeights = {}
+    -- Hidden holder for tabs that are off-screen. Re-parenting (instead of just
+    -- hiding) keeps them entirely out of the rail layout flow.
+    local tabStash = New("Frame", {
+        Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Visible = false, Parent = main,
+    })
+
+    -- Which set of tabs the rail currently shows (1 = primary, 2 = secondary).
+    -- Tabs flagged with group 0 are always visible (e.g. Config).
+    local currentGroup = 1
+    local arrowBtn, arrowGlyph
+
+    -- Distribute every visible rail entry evenly so each gap (top edge, between
+    -- items, bottom edge) is identical and the column always fits inside the bubble.
+    local railItems = {}
     local function layoutRail()
-        local n = #railHeights
+        local total, n = 0, 0
+        for _, it in ipairs(railItems) do
+            if it.obj.Parent == tabList then total += it.h; n += 1 end
+        end
         if n == 0 then return end
-        local total = 0
-        for _, h in ipairs(railHeights) do total += h end
         local gap = math.max(0, (RAIL_H - total) / (n + 1))
         tabLayout.Padding = UDim.new(0, gap)
         tabPad.PaddingTop = UDim.new(0, gap)
         tabPad.PaddingBottom = UDim.new(0, gap)
+    end
+
+    -- Show / hide whole groups of tabs, animating the buttons that slide in.
+    local function applyGroups(animate)
+        for _, t in ipairs(Window.Tabs) do
+            local show = (t.Group == 0) or (t.Group == currentGroup)
+            if show then
+                if t.Button.Parent ~= tabList then
+                    t.Button.Parent = tabList
+                    if animate then
+                        t.Scale.Scale = 0.35
+                        Tween(t.Scale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
+                        if t.IconLbl then
+                            t.IconLbl.ImageTransparency = 1
+                            Tween(t.IconLbl, .35, { ImageTransparency = 0 }, Enum.EasingStyle.Quint)
+                        end
+                    end
+                end
+            elseif t.Button.Parent == tabList then
+                t.Button.Parent = tabStash
+                t.Scale.Scale = 1
+            end
+        end
+        layoutRail()
+        -- If the tab the user was viewing just slid away, fall back to the first
+        -- tab of the group that is now on screen.
+        local cur = Window.CurrentTab
+        if cur and cur.Group ~= 0 and cur.Group ~= currentGroup then
+            for _, t in ipairs(Window.Tabs) do
+                if t.Group == currentGroup then t:Select() break end
+            end
+        end
     end
 
     -- Live pulsing-ring animation for the circular tab buttons
@@ -1002,22 +1079,47 @@ function Library:CreateWindow(cfg)
         end)
     end
 
+    -- Category headings are no longer drawn as gaps on the rail (the tab groups
+    -- plus the even spacing take care of separation). Kept for API compatibility.
     function Window:AddCategory(name)
-        if order > 0 then
-            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 10), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
-            table.insert(railHeights, 10)
-            layoutRail()
-        end
     end
 
-    function Window:AddTab(name, icon)
-        local Tab = { Subtabs = {}, Current = nil }
+    function Window:AddTab(name, icon, group)
+        local Tab = { Subtabs = {}, Current = nil, Group = group or 1 }
+
+        -- The double-arrow that swaps the tab groups sits directly above the
+        -- always-visible tabs (i.e. above Config). Built once, on first sight.
+        if Tab.Group == 0 and not arrowBtn then
+            arrowBtn = New("TextButton", {
+                Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
+                BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
+                LayoutOrder = nextOrder(), Parent = tabList,
+            }, { Corner(10), Stroke() })
+            arrowGlyph = New("Frame", {
+                Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
+            })
+            Label({ Text = "▲", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), Parent = arrowGlyph })
+            Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
+            table.insert(railItems, { obj = arrowBtn, h = 26 })
+            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseButton1Click:Connect(function()
+                currentGroup = (currentGroup == 1) and 2 or 1
+                if arrowGlyph then
+                    Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
+                end
+                applyGroups(true)
+            end)
+        end
 
         local btn = New("TextButton", {
-            Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(48, 48), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
-        table.insert(railHeights, 40)
+        table.insert(railItems, { obj = btn, h = 48 })
         layoutRail()
         -- Animated ring that hugs the circular tab symbol
         local ring = New("UIStroke", {
@@ -1025,7 +1127,7 @@ function Library:CreateWindow(cfg)
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 20, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
+        local iconLbl = Icon(icon or "", 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
         end)
@@ -1122,10 +1224,14 @@ function Library:CreateWindow(cfg)
                     end
                     Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 end
+                -- Same look as the tab bubble: a chasing light band on the border.
+                local boxStroke = Stroke(Theme.Border, 0.78)
+                makeGlow(boxStroke)
+                table.insert(boxPulses, boxStroke)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 1, -boxY), Position = UDim2.fromOffset(0, boxY),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(14), Stroke() })
+                }, { Corner(14), boxStroke })
                 local list = New("ScrollingFrame", {
                     Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
@@ -1933,6 +2039,7 @@ function Library:CreateWindow(cfg)
         end
 
         table.insert(Window.Tabs, Tab)
+        applyGroups(false)
         if not Window.CurrentTab then Tab:Select() end
         return Tab
     end

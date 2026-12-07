@@ -639,12 +639,26 @@ function Library:CreateWindow(cfg)
         local t = Themes[name]
         if not t then return end
         currentTheme = name
+        -- Remap EVERY known palette colour (from all themes, crimson included) onto the
+        -- target palette, not just the colours in the currently-active Theme. Building
+        -- the map from the current Theme alone broke in two cases: re-applying the
+        -- already-active theme (e.g. a config that restores the same theme) produced an
+        -- identity map, and any colour an earlier switch had to drop because two palette
+        -- keys share a value (Text and Border are both white in Crimson) was lost for
+        -- good. Either way some element kept its old crimson colour. Sourcing the map
+        -- from every theme fixes both. Iterating by key first keeps the winner of a
+        -- colour collision deterministic.
         local map = {}
         for _, k in ipairs(THEME_COLOR_KEYS) do
-            local oldC, newC = Theme[k], t[k]
-            if typeof(oldC) == "Color3" and typeof(newC) == "Color3" then
-                local kk = colorKey(oldC)
-                if map[kk] == nil then map[kk] = newC end
+            local newC = t[k]
+            if typeof(newC) == "Color3" then
+                for _, src in pairs(Themes) do
+                    local oldC = src[k]
+                    if typeof(oldC) == "Color3" then
+                        local kk = colorKey(oldC)
+                        if map[kk] == nil then map[kk] = newC end
+                    end
+                end
             end
         end
         for _, k in ipairs(THEME_COLOR_KEYS) do

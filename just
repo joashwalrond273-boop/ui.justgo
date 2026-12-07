@@ -336,12 +336,6 @@ function Library:CreateWindow(cfg)
         baseScale = computeScale()
         if menuOpen and not menuAnimating then uiScale.Scale = effScale() end
     end
-    -- Full-panel red flash used by the glitch boot-in.
-    local glitchFlash = New("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(255, 45, 45),
-        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200, Parent = main,
-    })
-
     local function setMenu(open)
         if menuOpen == open then return end
         menuOpen = open
@@ -354,19 +348,6 @@ function Library:CreateWindow(cfg)
             Tween(main, .6, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
             Tween(uiScale, .72, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
                 menuAnimating = false
-            end)
-            -- Glitch boot-in: a red flash plus a brief positional / scale jitter.
-            glitchFlash.BackgroundTransparency = 0.55
-            Tween(glitchFlash, .5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-            task.spawn(function()
-                local home = UDim2.fromScale(0.5, 0.5)
-                for _ = 1, 7 do
-                    if not menuOpen then break end
-                    main.Position = home + UDim2.fromOffset(math.random(-12, 12), math.random(-5, 5))
-                    uiScale.Scale = effScale() * (0.85 + math.random() * 0.07)
-                    task.wait(0.035)
-                end
-                main.Position = home
             end)
         else
             Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -521,70 +502,6 @@ function Library:CreateWindow(cfg)
     end
     makeGlow(menuStroke)
 
-    -- Ambient backdrop inside the panel: drifting scanlines, a periodic radar
-    -- sweep and a few embers floating up. All clipped to the rounded panel.
-    menuBg.ClipsDescendants = true
-    local backdrop = New("Frame", {
-        Name = "Backdrop", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        BorderSizePixel = 0, ZIndex = 1, Parent = menuBg,
-    })
-    local stripes = {}
-    for i = 0, 26 do
-        table.insert(stripes, NumberSequenceKeypoint.new(i / 26, (i % 2 == 0) and 0.94 or 1))
-    end
-    local scanFrame = New("Frame", {
-        Size = UDim2.fromScale(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.92, BorderSizePixel = 0, ZIndex = 1, Parent = backdrop,
-    })
-    local scanGrad = New("UIGradient", {
-        Color = ColorSequence.new(Theme.Accent), Transparency = NumberSequence.new(stripes), Rotation = 0, Parent = scanFrame,
-    })
-    local radar = New("Frame", {
-        Size = UDim2.fromScale(0.28, 1), Position = UDim2.fromScale(-0.3, 0),
-        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 1, Parent = backdrop,
-    })
-    New("UIGradient", {
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.1), NumberSequenceKeypoint.new(1, 1),
-        }), Parent = radar,
-    })
-    task.spawn(function()
-        local clock = 0
-        while menuBg.Parent do
-            clock += task.wait(0.04)
-            scanGrad.Rotation = (clock * 12) % 360
-            local s = (math.sin(clock * 2.2) + 1) * 0.5
-            scanFrame.BackgroundTransparency = 0.95 - s * 0.05
-        end
-    end)
-    task.spawn(function()
-        while menuBg.Parent do
-            radar.Position = UDim2.fromScale(-0.3, 0)
-            Tween(radar, 4.5, { Position = UDim2.fromScale(1.05, 0) }, Enum.EasingStyle.Linear)
-            task.wait(6)
-        end
-    end)
-    for _ = 1, 12 do
-        task.spawn(function()
-            while menuBg.Parent do
-                local e = New("Frame", {
-                    Size = UDim2.fromOffset(math.random(2, 4), math.random(2, 4)),
-                    Position = UDim2.fromScale(math.random() * 0.96, 1.02),
-                    BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0,
-                    ZIndex = 1, Parent = backdrop,
-                }, { Corner(100) })
-                local dur = math.random(60, 140) / 10
-                local drift = (math.random() - 0.5) * 0.12
-                Tween(e, dur, {
-                    Position = UDim2.fromScale(e.Position.X.Scale + drift, -0.05), BackgroundTransparency = 1,
-                }, Enum.EasingStyle.Linear)
-                task.wait(dur)
-                if e.Parent then e:Destroy() end
-                task.wait(math.random(0, 30) / 10)
-            end
-        end)
-    end
-
     -- Edge lightning: a red, jagged bolt that races around the entire menu border.
     local lightningStroke = New("UIStroke", {
         Color = Color3.fromRGB(255, 45, 45), Transparency = 0.1, Thickness = 2,
@@ -617,8 +534,6 @@ function Library:CreateWindow(cfg)
             local flicker = math.abs(math.sin(clock * 21.0)) * math.abs(math.cos(clock * 7.3))
             lightningStroke.Transparency = 0.05 + (1 - flicker) * 0.4
             lightningStroke.Thickness = 1.6 + flicker * 2.4
-            -- The main accent border breathes in sync with the bolt.
-            menuStroke.Transparency = 0.72 + flicker * 0.16
         end
     end)
 
@@ -730,31 +645,12 @@ function Library:CreateWindow(cfg)
     local titleStroke = Stroke(Theme.Accent, 0.55)
     local bubble = New("Frame", {
         Size = UDim2.fromOffset(112, 42), Position = UDim2.fromOffset(80, 12),
-        BackgroundColor3 = Theme.Button, ClipsDescendants = true, Parent = main,
+        BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), titleStroke })
     local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -42, 1, 0), Position = UDim2.fromOffset(34, 0), Parent = bubble })
     local titleCrown = Icon(Icons.crown, 18, Theme.Accent, {
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = bubble })
-
-    -- A light band that periodically sweeps across the title text.
-    local titleShine = New("Frame", {
-        Size = UDim2.fromOffset(30, 90), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, -40, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-        BackgroundTransparency = 0, BorderSizePixel = 0, Rotation = 18, ZIndex = 2, Parent = bubble,
-    })
-    New("UIGradient", {
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1),
-        }), Parent = titleShine,
-    })
-    task.spawn(function()
-        while bubble.Parent do
-            titleShine.Position = UDim2.new(0, -40, 0.5, 0)
-            Tween(titleShine, 0.9, { Position = UDim2.new(1, 40, 0.5, 0) }, Enum.EasingStyle.Quad)
-            task.wait(2.8)
-        end
-    end)
 
     -- Travels the edge-lightning band around every themed border
     task.spawn(function()
@@ -846,11 +742,6 @@ function Library:CreateWindow(cfg)
         VerticalAlignment = Enum.VerticalAlignment.Center,
     })
     local tabPad = New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) })
-    -- Sliding highlight that glides to whichever circular tab is selected.
-    local tabIndicator = New("Frame", {
-        Size = UDim2.fromOffset(52, 52), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.8,
-        BorderSizePixel = 0, ZIndex = 1, Parent = tabBubble,
-    }, { Corner(16), Stroke(Theme.Accent, 0.35) })
     local tabList = New("Frame", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, { tabLayout, tabPad })
@@ -926,38 +817,11 @@ function Library:CreateWindow(cfg)
                     if Window.CurrentTab == t then
                         t.Ring.Transparency = 0.1 + (1 - wave) * 0.5
                         t.Ring.Thickness = 1.5 + wave * 1.5
-                        if t.IconScale then t.IconScale.Scale = 1 + wave * 0.07 end
                     else
                         t.Ring.Transparency = 0.75 + wave * 0.15
                         t.Ring.Thickness = 1.5
-                        if t.IconScale then t.IconScale.Scale = 1 end
                     end
                 end
-            end
-        end
-    end)
-
-    -- Glide the highlight to whichever circular tab is selected. Uses the layout's
-    -- local positions so it stays correct at any window scale.
-    task.spawn(function()
-        local cur, size, primed = Vector2.new(0, 0), Vector2.new(0, 0), false
-        while tabList.Parent do
-            task.wait(0.03)
-            local t = Window.CurrentTab
-            if t and t.Button and t.Button.Parent == tabList then
-                local p = t.Button.Position
-                local target = Vector2.new(p.X.Offset + p.X.Scale * tabList.AbsoluteSize.X, p.Y.Offset + p.Y.Scale * tabList.AbsoluteSize.Y)
-                local tsize = Vector2.new(t.Button.Size.X.Offset + t.Button.Size.X.Scale * tabList.AbsoluteSize.X,
-                    t.Button.Size.Y.Offset + t.Button.Size.Y.Scale * tabList.AbsoluteSize.Y)
-                if not primed then cur, size, primed = target, tsize, true end
-                cur = cur:Lerp(target, 0.35)
-                size = size:Lerp(tsize, 0.35)
-                tabIndicator.Position = UDim2.fromOffset(cur.X - 2, cur.Y - 2)
-                tabIndicator.Size = UDim2.fromOffset(size.X + 4, size.Y + 4)
-                tabIndicator.Visible = true
-            else
-                tabIndicator.Visible = false
-                primed = false
             end
         end
     end)
@@ -1264,7 +1128,6 @@ function Library:CreateWindow(cfg)
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
         local iconLbl = Icon(icon or "", 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
-        local iconScale = New("UIScale", { Scale = 1, Parent = iconLbl })
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
         end)
@@ -1276,7 +1139,7 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12, Visible = false, Parent = subHolder,
         }, { Corner(13), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring, Tab.IconScale = btn, subBar, iconLbl, btnScale, name, ring, iconScale
+        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
 
         local function layoutSubs()
             local n = #Tab.Subtabs
@@ -1360,22 +1223,6 @@ function Library:CreateWindow(cfg)
                         tx = 28
                     end
                     Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
-                    -- Underline with a light band that sweeps back and forth.
-                    local hUnder = New("Frame", {
-                        Size = UDim2.fromOffset(math.max(10, gw - tx - 12), 1), Position = UDim2.fromOffset(tx, 21),
-                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = holder,
-                    })
-                    local hGrad = New("UIGradient", {
-                        Color = ColorSequence.new(Theme.Accent),
-                        Transparency = NumberSequence.new({
-                            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.05), NumberSequenceKeypoint.new(1, 1),
-                        }),
-                        Offset = Vector2.new(-1, 0), Parent = hUnder,
-                    })
-                    local sweep = TweenService:Create(hGrad,
-                        TweenInfo.new(2.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, true),
-                        { Offset = Vector2.new(1, 0) })
-                    sweep:Play()
                 end
                 -- Same look as the tab bubble: a chasing light band on the border.
                 local boxStroke = Stroke(Theme.Border, 0.78)
@@ -1620,17 +1467,10 @@ function Library:CreateWindow(cfg)
                     local sliding = false
                     local function update(x) obj:Set(min + (max - min) * math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)) end
                     bar.InputBegan:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                            sliding = true; update(i.Position.X)
-                            -- Trail glow: the filled track flares while dragging.
-                            Tween(fillGlow, .15, { Transparency = 0.05, Thickness = 5 }, Enum.EasingStyle.Quint)
-                        end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.X) end
                     end)
                     UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                            sliding = false
-                            Tween(fillGlow, .4, { Transparency = 0.55, Thickness = 3 }, Enum.EasingStyle.Quint)
-                        end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
                     end)
                     UserInputService.InputChanged:Connect(function(i)
                         if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
@@ -1823,36 +1663,22 @@ function Library:CreateWindow(cfg)
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
                     local r = row(25, o.Name)
-                    local bStroke = Stroke()
                     local b = New("TextButton", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
-                        Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                        ClipsDescendants = true, Parent = r,
-                    }, { Corner(10), bStroke })
+                        Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
+                    }, { Corner(10), Stroke() })
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
                     b.MouseEnter:Connect(function()
                         Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text
                         Tween(bScale, .25, { Scale = 1.02 }, Enum.EasingStyle.Back)
-                        bStroke.Color = Theme.Accent
-                        Tween(bStroke, .2, { Transparency = 0.25 }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseLeave:Connect(function()
                         Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-                        Tween(bStroke, .3, { Transparency = Theme.BorderTransparency }, Enum.EasingStyle.Quint)
-                        task.delay(.3, function() if b.Parent then bStroke.Color = Theme.Border end end)
                     end)
                     b.MouseButton1Down:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
                         bScale.Scale = 0.94
-                        -- Click ripple: an expanding ring that fades out.
-                        local rp = New("Frame", {
-                            Size = UDim2.fromScale(0.1, 0.6), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.5, BorderSizePixel = 0,
-                            ZIndex = 5, Parent = b,
-                        }, { Corner(100) })
-                        Tween(rp, .5, { Size = UDim2.fromScale(1.4, 1.4), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-                        task.delay(.55, function() if rp.Parent then rp:Destroy() end end)
                     end)
                     b.MouseButton1Up:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
@@ -1992,11 +1818,10 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.new(1, 0, 0, 0), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
                         BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = track,
                     }, { Corner(6) })
-                    local knobStroke = Stroke(Theme.Accent, 0.4)
                     local knob = New("Frame", {
                         Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 0),
                         BackgroundColor3 = Theme.Accent, Parent = track,
-                    }, { Corner(8), knobStroke })
+                    }, { Corner(8), Stroke(Theme.Accent, 0.4) })
                     Label({ Text = string.upper(o.Name or ""), TextSize = 12, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.fromOffset(w, 16), Position = UDim2.new(0, 0, 1, -16),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = col })
@@ -2020,17 +1845,10 @@ function Library:CreateWindow(cfg)
                         obj:Set(min + (max - min) * p)
                     end
                     track.InputBegan:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                            sliding = true; update(i.Position.Y)
-                            -- Trail glow: the knob flares while dragging.
-                            Tween(knobStroke, .15, { Transparency = 0.05, Thickness = 5 }, Enum.EasingStyle.Quint)
-                        end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.Y) end
                     end)
                     UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                            sliding = false
-                            Tween(knobStroke, .4, { Transparency = 0.4, Thickness = 1 }, Enum.EasingStyle.Quint)
-                        end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
                     end)
                     UserInputService.InputChanged:Connect(function(i)
                         if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.Y) end

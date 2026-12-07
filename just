@@ -556,6 +556,39 @@ function Library:CreateWindow(cfg)
         end
     end
 
+    -- Violet-only starfield: softly twinkling stars that fill the menu
+    -- background. Hidden unless the Violet theme is active.
+    local starField = New("Frame", {
+        Name = "ThemeStars", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        ClipsDescendants = true, Visible = false, Parent = menuBg,
+    }, { Corner(CORNER) })
+    do
+        local stars = {}
+        for i = 1, 70 do
+            local size = math.random(1, 3)
+            local s = New("Frame", {
+                Size = UDim2.fromOffset(size, size),
+                Position = UDim2.fromScale(math.random(), math.random()),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BackgroundTransparency = math.random(20, 70) / 100,
+                BorderSizePixel = 0, Parent = starField,
+            }, { Corner(100) })
+            table.insert(stars, { obj = s, phase = math.random() * math.pi * 2, speed = 0.6 + math.random() * 1.4 })
+        end
+        task.spawn(function()
+            local clock = 0
+            while starField.Parent do
+                clock += task.wait(0.05)
+                if starField.Visible then
+                    for _, st in ipairs(stars) do
+                        local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
+                        st.obj.BackgroundTransparency = 0.85 - tw * 0.7
+                    end
+                end
+            end
+        end)
+    end
+
     local currentTheme = "Crimson"
 
     -- Swap the whole palette live (rebuilds colours on every existing element)
@@ -597,6 +630,8 @@ function Library:CreateWindow(cfg)
         end
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
+        -- Only the Violet theme shows the twinkling starfield.
+        if starField then starField.Visible = (name == "Violet") end
         -- The Cyberpunk theme uses the Sci-Fi font
         if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
     end

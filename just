@@ -1203,16 +1203,76 @@ function Library:CreateWindow(cfg)
             Tween(btnScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
         end)
 
+        -- Section bar (the row of sub-tab buttons). It carries a sliding
+        -- highlight that glides to the active section plus a light that keeps
+        -- sweeping across the bar, so switching sections reads as an animation.
+        local subBarStroke = Stroke()
         local subBar = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12, Visible = false, Parent = subHolder,
-        }, { Corner(13), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12,
+            Visible = false, ClipsDescendants = true, Parent = subHolder,
+        }, { Corner(13), subBarStroke })
+        makeGlow(subBarStroke)
+        table.insert(boxPulses, subBarStroke)
+        local subScale = New("UIScale", { Scale = 1, Parent = subBar })
+        -- Sliding highlight that glides to the active section.
+        local subPill = New("Frame", {
+            Size = UDim2.new(0, 0, 1, -6), Position = UDim2.new(0, 3, 0, 3),
+            BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 0.05, ZIndex = 0, Parent = subBar,
+        }, { Corner(13), Stroke(Theme.Accent, 0.35) })
+        -- Lays the section buttons out; the pill and shine sit outside it.
+        local subRow = New("Frame", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = subBar,
+        }, { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
+        -- Soft light that sweeps across the whole bar.
+        local subShine = New("Frame", {
+            Size = UDim2.fromOffset(72, 26), Position = UDim2.new(0, -72, 0, 0), ZIndex = 2,
+            BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = subBar,
+        }, { New("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.72), NumberSequenceKeypoint.new(1, 1),
+            }),
+        }) })
+        task.spawn(function()
+            while subBar.Parent do
+                if subBar.Visible then
+                    subShine.Position = UDim2.new(0, -72, 0, 0)
+                    Tween(subShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
+                    task.wait(3.4)
+                else
+                    task.wait(0.4)
+                end
+            end
+        end)
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
 
+        -- Glide the highlight so it rests under the active section.
+        local function movePill(instant)
+            local n = math.max(#Tab.Subtabs, 1)
+            local idx = 1
+            for i, s in ipairs(Tab.Subtabs) do
+                if s == Tab.Current then idx = i break end
+            end
+            local size = UDim2.new(1 / n, -6, 1, -6)
+            local pos = UDim2.new((idx - 1) / n, 3, 0, 3)
+            if instant then
+                subPill.Size, subPill.Position = size, pos
+            else
+                Tween(subPill, .35, { Size = size, Position = pos }, Enum.EasingStyle.Quint)
+            end
+        end
+
         local function layoutSubs()
             local n = #Tab.Subtabs
+            local wasVisible = subBar.Visible
             subBar.Visible = n > 0 and Window.CurrentTab == Tab
             for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
+            -- Pop the bar in whenever it first appears for this tab.
+            if subBar.Visible and not wasVisible then
+                subScale.Scale = 0.92
+                Tween(subScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+                movePill(true)
+            end
         end
 
         function Tab:Select()
@@ -1244,7 +1304,7 @@ function Library:CreateWindow(cfg)
             local sb = New("TextButton", {
                 BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
                 Text = string.upper(sname), Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                LayoutOrder = #Tab.Subtabs + 1, Parent = subBar,
+                LayoutOrder = #Tab.Subtabs + 1, Parent = subRow,
             }, { Corner(13) })
 
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
@@ -1271,6 +1331,7 @@ function Library:CreateWindow(cfg)
                 page.Visible = true
                 Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
                 sb.TextColor3 = Theme.Text
+                movePill()
                 animatePage()
                 runSearch()
             end
@@ -2191,12 +2252,12 @@ function Library:CreateWindow(cfg)
                 local pcLeft = CONTENT_W - pad - pcW
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
-                local textW = o.Lifeline and 246 or (CONTENT_W - textX - pcW - 24)
+                local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
                 Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
-                    TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30),
+                    TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
                 Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 14,
-                    TextColor3 = Theme.TextDisabled, Size = UDim2.new(0, textW, 0, 16),
+                    TextColor3 = Theme.TextDisabled, Size = UDim2.new(0, textW, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 36), Parent = box })
                 local idBubble = New("Frame", {
                     Size = UDim2.fromOffset(132, 22), Position = UDim2.fromOffset(textX, pad + 58),
@@ -2218,14 +2279,11 @@ function Library:CreateWindow(cfg)
                     }, { Corner(14), lifeStroke })
                     makeGlow(lifeStroke)
                     table.insert(boxPulses, lifeStroke)
-                    Label({ Text = "HEARTBEAT", Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
-                        Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 0, 6),
-                        TextXAlignment = Enum.TextXAlignment.Center, Parent = lifeBubble })
                     local lifeScreen = New("Frame", {
-                        Size = UDim2.new(1, -16, 1, -26), Position = UDim2.fromOffset(8, 22),
+                        Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
                         BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
                     })
-                    buildLifeline(lifeScreen, lifeW - 16, avSize - 26, { Padding = 6, Margin = 6, Beats = 2.1 })
+                    buildLifeline(lifeScreen, lifeW - 16, avSize - 16, { Padding = 8, Margin = 8, Beats = 2.6 })
                 end
 
                 local function refresh()

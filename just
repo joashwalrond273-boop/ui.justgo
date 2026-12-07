@@ -1975,12 +1975,10 @@ function Library:CreateWindow(cfg)
                 function G:AddStat(o)
                     o = o or {}
                     local r = row(o.Height or 74, o.Name)
-                    local cardStroke = Stroke(Theme.Accent, 0.4)
-                    cardStroke.Thickness = 1.8
                     local card = New("Frame", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
                         BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(12), cardStroke })
+                    }, { Corner(12), Stroke() })
                     Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 12),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = card })

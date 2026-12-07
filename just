@@ -1854,6 +1854,97 @@ function Library:CreateWindow(cfg)
                     return obj
                 end
 
+                -- Cosmetic ECG "lifeline": a dark monitor screen with a glowing
+                -- pulse trace. A bright sweep travels along it so it reads as a
+                -- live heartbeat (no numbers involved).
+                function G:AddLifeline(o)
+                    o = o or {}
+                    local h = o.Height or 100
+                    local r = row(h, o.Name)
+                    local screen = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.25, BorderSizePixel = 0,
+                        ClipsDescendants = true, Parent = r,
+                    }, { Corner(12), Stroke() })
+
+                    -- Faint grid lines so the screen reads as a monitor.
+                    for gi = 1, 5 do
+                        New("Frame", {
+                            BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.93, BorderSizePixel = 0,
+                            Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, gi / 6, 0), Parent = screen,
+                        })
+                    end
+
+                    -- ECG waveform keypoints (phase 0..1 -> amplitude -1..1).
+                    local keys = {
+                        { 0.00, 0.00 }, { 0.11, 0.00 }, { 0.15, 0.12 }, { 0.19, 0.00 },
+                        { 0.22, -0.12 }, { 0.26, 1.00 }, { 0.30, -0.40 }, { 0.35, 0.00 },
+                        { 0.45, 0.00 }, { 0.50, 0.26 }, { 0.56, 0.00 }, { 1.00, 0.00 },
+                    }
+                    local function sample(p)
+                        p = p - math.floor(p)
+                        for i = 1, #keys - 1 do
+                            local a, b = keys[i], keys[i + 1]
+                            if p >= a[1] and p <= b[1] then
+                                local span = b[1] - a[1]
+                                local t = (span > 0) and (p - a[1]) / span or 0
+                                return a[2] + (b[2] - a[2]) * t
+                            end
+                        end
+                        return 0
+                    end
+
+                    -- Lay the trace out once as a chain of tiny rotated bars.
+                    local W, PX, THICK = COL_W - 24, 8, 2
+                    local usable, midY = W - PX * 2, h / 2
+                    local amp = midY - 12
+                    local BEATS, N = 1.7, 72
+                    local segs, usableW = {}, math.max(usable, 1)
+                    for i = 1, N do
+                        local t0, t1 = (i - 1) / N, i / N
+                        local x0, x1 = PX + t0 * usableW, PX + t1 * usableW
+                        local y0, y1 = midY - sample(t0 * BEATS) * amp, midY - sample(t1 * BEATS) * amp
+                        local dx, dy = x1 - x0, y1 - y0
+                        segs[i] = {
+                            t = t1,
+                            obj = New("Frame", {
+                                Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, THICK),
+                                AnchorPoint = Vector2.new(0.5, 0.5),
+                                Position = UDim2.fromOffset((x0 + x1) / 2, (y0 + y1) / 2),
+                                Rotation = math.deg(math.atan2(dy, dx)),
+                                BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.8,
+                                BorderSizePixel = 0, Parent = screen,
+                            }, { Corner(100) }),
+                        }
+                    end
+
+                    -- Bright dot that rides the trace.
+                    local head = New("Frame", {
+                        Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5),
+                        BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = screen,
+                    }, { Corner(100), Stroke(Theme.Accent, 0.1) })
+
+                    -- Sweep the highlight left-to-right and let it loop.
+                    task.spawn(function()
+                        local clock = 0
+                        while screen.Parent do
+                            clock += task.wait(0.03)
+                            local accent = Theme.Accent
+                            local headX = (clock / 3.2) % 1
+                            for _, s in ipairs(segs) do
+                                local d = (headX - s.t) % 1
+                                local k = (d < 0.22) and (1 - d / 0.22) or 0
+                                s.obj.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), k * 0.5)
+                                s.obj.BackgroundTransparency = 0.8 - k * 0.65
+                            end
+                            head.Position = UDim2.fromOffset(
+                                PX + headX * usableW,
+                                midY - sample(headX * BEATS) * amp
+                            )
+                        end
+                    end)
+                end
+
                 -- Vertical slider primitive (value box on top, track in the middle,
                 -- caption underneath). Positioned by the caller so several can sit
                 -- side by side inside one horizontal list.

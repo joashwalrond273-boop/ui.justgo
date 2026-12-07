@@ -1665,7 +1665,7 @@ function Library:CreateWindow(cfg)
                     local valueLbl = Label({ Text = tostring(o.Default or "0"), Font = Theme.FontBold,
                         TextSize = o.ValueSize or 32, TextColor3 = o.ValueColor or Theme.Text,
                         Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 0, 28),
-                        TextXAlignment = Enum.TextXAlignment.Center, VerticalAlignment = Enum.TextYAlignment.Top, Parent = card })
+                        TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Top, Parent = card })
                     local suffix = o.Suffix or ""
                     local obj = {}
                     function obj:Set(v) valueLbl.Text = tostring(v) .. suffix end

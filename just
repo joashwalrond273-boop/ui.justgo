@@ -616,7 +616,7 @@ function Library:CreateWindow(cfg)
     }, { Corner(28), titleStroke })
     local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -42, 1, 0), Position = UDim2.fromOffset(34, 0), Parent = bubble })
-    Icon(Icons.crown, 18, Theme.Accent, {
+    local titleCrown = Icon(Icons.crown, 18, Theme.Accent, {
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = bubble })
 
     -- Travels the edge-lightning band around every themed border
@@ -1087,6 +1087,9 @@ function Library:CreateWindow(cfg)
             end
             Sub.Left, Sub.Right = column(0), column(COL_W + 8)
             Sub.Button, Sub.Page = sb, page
+            -- Vertical space consumed by full-width headers, so the two columns
+            -- below them can be pushed down / shortened accordingly.
+            local fullH = 0
 
             function Sub:Select()
                 for _, s in ipairs(Tab.Subtabs) do
@@ -1103,19 +1106,16 @@ function Library:CreateWindow(cfg)
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
 
-            function Sub:AddGroup(gname, gicon, side, height)
-                local col = (side == "Right") and Sub.Right or Sub.Left
+            -- Builds the whole element set (checkbox/slider/...) inside an already
+            -- positioned holder. `gw` is the holder's width so titles/labels size right.
+            local function buildGroup(holder, gname, gicon, gw)
                 local G = {}
-                local holder = New("Frame", {
-                    Size = UDim2.fromOffset(COL_W, height or 377), BackgroundTransparency = 1,
-                    LayoutOrder = #col:GetChildren(), Parent = col,
-                })
                 local tx = 12
                 if gicon then
                     Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
                     tx = 28
                 end
-                Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(COL_W, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
+                Label({ Text = string.upper(gname or ""), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 1, -24), Position = UDim2.fromOffset(0, 24),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
@@ -1650,7 +1650,221 @@ function Library:CreateWindow(cfg)
                     return obj
                 end
 
+                -- Big read-out card: a small caption on top with a large value
+                -- directly below it. Self-contained so callers just call :Set().
+                function G:AddStat(o)
+                    o = o or {}
+                    local r = row(o.Height or 74, o.Name)
+                    local card = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
+                        BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
+                    }, { Corner(12), Stroke() })
+                    Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
+                        Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 12),
+                        TextXAlignment = Enum.TextXAlignment.Center, Parent = card })
+                    local valueLbl = Label({ Text = tostring(o.Default or "0"), Font = Theme.FontBold,
+                        TextSize = o.ValueSize or 32, TextColor3 = o.ValueColor or Theme.Text,
+                        Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 0, 28),
+                        TextXAlignment = Enum.TextXAlignment.Center, VerticalAlignment = Enum.TextYAlignment.Top, Parent = card })
+                    local suffix = o.Suffix or ""
+                    local obj = {}
+                    function obj:Set(v) valueLbl.Text = tostring(v) .. suffix end
+                    function obj:Get() return valueLbl.Text end
+                    obj.Label = valueLbl
+                    return obj
+                end
+
+                -- Vertical slider primitive (value box on top, track in the middle,
+                -- caption underneath). Positioned by the caller so several can sit
+                -- side by side inside one horizontal list.
+                local function buildVSlider(parent, o)
+                    o = o or {}
+                    local min, max = o.Min or 0, o.Max or 100
+                    local val = math.clamp(o.Default or min, min, max)
+                    local suffix = o.Suffix or ""
+                    local w = o.Width or 92
+                    local h = o.Height or 176
+                    local col = New("Frame", {
+                        Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1,
+                        LayoutOrder = o.Order or 0, Parent = parent,
+                    })
+                    local box = New("Frame", {
+                        Size = UDim2.fromOffset(w, 20), BackgroundColor3 = Theme.FrameInactive, Parent = col,
+                    }, { Corner(8), Stroke() })
+                    local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                    local trackH = h - 20 - 22
+                    local track = New("TextButton", {
+                        Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 26),
+                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = col,
+                    }, { Corner(6) })
+                    local fill = New("Frame", {
+                        Size = UDim2.new(1, 0, 0, 0), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
+                        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = track,
+                    }, { Corner(6) })
+                    local knob = New("Frame", {
+                        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 0),
+                        BackgroundColor3 = Theme.Accent, Parent = track,
+                    }, { Corner(8), Stroke(Theme.Accent, 0.4) })
+                    Label({ Text = string.upper(o.Name or ""), TextSize = 12, TextColor3 = Theme.TextDisabled,
+                        Size = UDim2.fromOffset(w, 16), Position = UDim2.new(0, 0, 1, -16),
+                        TextXAlignment = Enum.TextXAlignment.Center, Parent = col })
+                    local obj = {}
+                    function obj:Set(v, instant)
+                        v = math.clamp(v, min, max)
+                        if not o.Decimals then v = math.floor(v + 0.5) else v = math.floor(v * 10 ^ o.Decimals + .5) / 10 ^ o.Decimals end
+                        val = v
+                        local p = (max > min) and (v - min) / (max - min) or 0
+                        local t = instant and 0 or .1
+                        Tween(fill, t, { Size = UDim2.new(1, 0, p, 0) })
+                        Tween(knob, t, { Position = UDim2.new(0.5, 0, 1 - p, 0) })
+                        vt.Text = tostring(v) .. suffix
+                        flag(o.Flag, v)
+                        if o.Callback then task.spawn(o.Callback, v) end
+                    end
+                    function obj:Get() return val end
+                    local sliding = false
+                    local function update(y)
+                        local p = 1 - math.clamp((y - track.AbsolutePosition.Y) / track.AbsoluteSize.Y, 0, 1)
+                        obj:Set(min + (max - min) * p)
+                    end
+                    track.InputBegan:Connect(function(i)
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.Y) end
+                    end)
+                    UserInputService.InputEnded:Connect(function(i)
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
+                    end)
+                    UserInputService.InputChanged:Connect(function(i)
+                        if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.Y) end
+                    end)
+                    obj:Set(val, true)
+                    reg(o.Flag, obj)
+                    return obj
+                end
+
+                -- One row holding several vertical sliders next to each other.
+                function G:AddVerticalSliders(o)
+                    o = o or {}
+                    local list = o.List or {}
+                    local h = o.Height or 176
+                    local r = row(h, o.Name)
+                    local holder = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = r }, {
+                        New("UIListLayout", {
+                            FillDirection = Enum.FillDirection.Horizontal,
+                            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                            VerticalAlignment = Enum.VerticalAlignment.Center,
+                            SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, o.Gap or 24),
+                        }),
+                    })
+                    local out = {}
+                    for i, cfg in ipairs(list) do
+                        cfg.Height = cfg.Height or h
+                        cfg.Order = cfg.Order or i
+                        out[i] = buildVSlider(holder, cfg)
+                    end
+                    return out
+                end
+
+                -- Single vertical slider on its own row.
+                function G:AddVerticalSlider(o)
+                    o = o or {}
+                    local r = row(o.Height or 176, o.Name)
+                    return buildVSlider(r, o)
+                end
+
                 return G
+            end
+
+            -- Standard column group.
+            function Sub:AddGroup(gname, gicon, side, height)
+                local col = (side == "Right") and Sub.Right or Sub.Left
+                local holder = New("Frame", {
+                    Size = UDim2.fromOffset(COL_W, height or 377), BackgroundTransparency = 1,
+                    LayoutOrder = #col:GetChildren(), Parent = col,
+                })
+                return buildGroup(holder, gname, gicon, COL_W)
+            end
+
+            -- Name-less panel that spans BOTH columns. Built as a rich identity
+            -- header: a huge avatar bubble on the left edge, the display name
+            -- (bold), the @username and the game-id bubble stacked next to it,
+            -- and a live player-count bubble pinned to the right edge.
+            function Sub:AddHeader(o)
+                o = o or {}
+                local H = o.Height or 96
+                local holder = New("Frame", {
+                    Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
+                    BackgroundTransparency = 1, ZIndex = 3, Parent = page,
+                })
+                fullH += H + 8
+                Sub.Left.Position  = UDim2.fromOffset(0, fullH)
+                Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
+                local ch = math.max(0, 377 - fullH)
+                Sub.Left.Size  = UDim2.fromOffset(COL_W, ch)
+                Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
+
+                local box = New("Frame", {
+                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
+                    BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
+                }, { Corner(16), Stroke() })
+
+                local pad = 10
+                local avSize = H - pad * 2
+
+                -- Huge profile picture bubble on the very left edge.
+                local avBubble = New("Frame", {
+                    Size = UDim2.fromOffset(avSize, avSize), Position = UDim2.fromOffset(pad, pad),
+                    BackgroundColor3 = Theme.Button, Parent = box,
+                }, { Corner(100), Stroke(Theme.Accent, 0.45) })
+                local avImg = New("ImageLabel", {
+                    Size = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                    BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
+                }, { Corner(100) })
+                task.spawn(function()
+                    local ok, img = pcall(function()
+                        return Players:GetUserThumbnailAsync(o.UserId or LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+                    end)
+                    if ok and img then avImg.Image = img end
+                end)
+
+                -- Live player-count bubble on the right edge.
+                local pcW = 132
+                local pcBubble = New("Frame", {
+                    Size = UDim2.fromOffset(pcW, avSize), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -pad, 0, pad),
+                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
+                }, { Corner(14), Stroke() })
+                Label({ Text = "PLAYERS", Font = Theme.Font, TextSize = 12, TextColor3 = Theme.TextDisabled,
+                    Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 0, 10),
+                    TextXAlignment = Enum.TextXAlignment.Center, Parent = pcBubble })
+                local pcValue = Label({ Text = "0", Font = Theme.FontBold, TextSize = 30, TextColor3 = Theme.Accent,
+                    Size = UDim2.new(1, 0, 0, 34), Position = UDim2.new(0, 0, 0, 26),
+                    TextXAlignment = Enum.TextXAlignment.Center, Parent = pcBubble })
+
+                -- Display name (bold/blocky) + @username + game-id bubble.
+                local textX = pad + avSize + 14
+                local textW = CONTENT_W - textX - pcW - 24
+                Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
+                    TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30),
+                    Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
+                Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 14,
+                    TextColor3 = Theme.TextDisabled, Size = UDim2.new(0, textW, 0, 16),
+                    Position = UDim2.fromOffset(textX, pad + 36), Parent = box })
+                local idBubble = New("Frame", {
+                    Size = UDim2.fromOffset(132, 22), Position = UDim2.fromOffset(textX, pad + 58),
+                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
+                }, { Corner(11), Stroke() })
+                Label({ Text = "ID  " .. tostring(o.GameId or LocalPlayer.UserId), Font = Theme.Font, TextSize = 12,
+                    TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1),
+                    TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
+
+                local function refresh()
+                    local n = 0
+                    for _ in ipairs(Players:GetPlayers()) do n += 1 end
+                    pcValue.Text = tostring(n)
+                end
+                refresh()
+                Players.PlayerAdded:Connect(refresh)
+                Players.PlayerRemoving:Connect(refresh)
+                return { Frame = box, Avatar = avImg, SetPlayerCount = refresh }
             end
 
             table.insert(Tab.Subtabs, Sub)

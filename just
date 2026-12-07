@@ -1276,6 +1276,87 @@ function Library:CreateWindow(cfg)
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
 
+            -- Shared ECG "lifeline" painter. Fills `screen` (a Frame of known pixel
+            -- size w x h) with a faint grid and a glowing pulse trace, then sweeps a
+            -- bright highlight along it so it reads as a live heartbeat. Purely
+            -- cosmetic and reused by both the Settings header and G:AddLifeline.
+            local function buildLifeline(screen, w, h, opts)
+                opts = opts or {}
+                for gi = 1, 5 do
+                    New("Frame", {
+                        BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.93, BorderSizePixel = 0,
+                        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, gi / 6, 0), Parent = screen,
+                    })
+                end
+
+                -- ECG waveform keypoints (phase 0..1 -> amplitude -1..1).
+                local keys = {
+                    { 0.00, 0.00 }, { 0.11, 0.00 }, { 0.15, 0.12 }, { 0.19, 0.00 },
+                    { 0.22, -0.12 }, { 0.26, 1.00 }, { 0.30, -0.40 }, { 0.35, 0.00 },
+                    { 0.45, 0.00 }, { 0.50, 0.26 }, { 0.56, 0.00 }, { 1.00, 0.00 },
+                }
+                local function sample(p)
+                    p = p - math.floor(p)
+                    for i = 1, #keys - 1 do
+                        local a, b = keys[i], keys[i + 1]
+                        if p >= a[1] and p <= b[1] then
+                            local span = b[1] - a[1]
+                            local t = (span > 0) and (p - a[1]) / span or 0
+                            return a[2] + (b[2] - a[2]) * t
+                        end
+                    end
+                    return 0
+                end
+
+                -- Lay the trace out as a chain of tiny rotated bars.
+                local PX = opts.Padding or 10
+                local usable = math.max(w - PX * 2, 1)
+                local midY = h / 2
+                local amp = math.max(midY - (opts.Margin or 12), 2)
+                local BEATS, N = opts.Beats or 1.7, opts.Segments or 72
+                local segs = {}
+                for i = 1, N do
+                    local t0, t1 = (i - 1) / N, i / N
+                    local x0, x1 = PX + t0 * usable, PX + t1 * usable
+                    local y0, y1 = midY - sample(t0 * BEATS) * amp, midY - sample(t1 * BEATS) * amp
+                    local dx, dy = x1 - x0, y1 - y0
+                    segs[i] = {
+                        t = t1,
+                        obj = New("Frame", {
+                            Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, 2),
+                            AnchorPoint = Vector2.new(0.5, 0.5),
+                            Position = UDim2.fromOffset((x0 + x1) / 2, (y0 + y1) / 2),
+                            Rotation = math.deg(math.atan2(dy, dx)),
+                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.8,
+                            BorderSizePixel = 0, Parent = screen,
+                        }, { Corner(100) }),
+                    }
+                end
+
+                -- Bright dot that rides the trace.
+                local head = New("Frame", {
+                    Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5),
+                    BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = screen,
+                }, { Corner(100), Stroke(Theme.Accent, 0.1) })
+
+                -- Sweep the highlight left-to-right and let it loop.
+                task.spawn(function()
+                    local clock, speed = 0, opts.Speed or 3.2
+                    while screen.Parent do
+                        clock += task.wait(0.03)
+                        local accent = Theme.Accent
+                        local headX = (clock / speed) % 1
+                        for _, s in ipairs(segs) do
+                            local d = (headX - s.t) % 1
+                            local k = (d < 0.22) and (1 - d / 0.22) or 0
+                            s.obj.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), k * 0.5)
+                            s.obj.BackgroundTransparency = 0.8 - k * 0.65
+                        end
+                        head.Position = UDim2.fromOffset(PX + headX * usable, midY - sample(headX * BEATS) * amp)
+                    end
+                end)
+            end
+
             -- Builds the whole element set (checkbox/slider/...) inside an already
             -- positioned holder. `gw` is the holder's width so titles/labels size right.
             local function buildGroup(holder, gname, gicon, gw)
@@ -1866,83 +1947,7 @@ function Library:CreateWindow(cfg)
                         BackgroundTransparency = 0.25, BorderSizePixel = 0,
                         ClipsDescendants = true, Parent = r,
                     }, { Corner(12), Stroke() })
-
-                    -- Faint grid lines so the screen reads as a monitor.
-                    for gi = 1, 5 do
-                        New("Frame", {
-                            BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.93, BorderSizePixel = 0,
-                            Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, gi / 6, 0), Parent = screen,
-                        })
-                    end
-
-                    -- ECG waveform keypoints (phase 0..1 -> amplitude -1..1).
-                    local keys = {
-                        { 0.00, 0.00 }, { 0.11, 0.00 }, { 0.15, 0.12 }, { 0.19, 0.00 },
-                        { 0.22, -0.12 }, { 0.26, 1.00 }, { 0.30, -0.40 }, { 0.35, 0.00 },
-                        { 0.45, 0.00 }, { 0.50, 0.26 }, { 0.56, 0.00 }, { 1.00, 0.00 },
-                    }
-                    local function sample(p)
-                        p = p - math.floor(p)
-                        for i = 1, #keys - 1 do
-                            local a, b = keys[i], keys[i + 1]
-                            if p >= a[1] and p <= b[1] then
-                                local span = b[1] - a[1]
-                                local t = (span > 0) and (p - a[1]) / span or 0
-                                return a[2] + (b[2] - a[2]) * t
-                            end
-                        end
-                        return 0
-                    end
-
-                    -- Lay the trace out once as a chain of tiny rotated bars.
-                    local W, PX, THICK = COL_W - 24, 8, 2
-                    local usable, midY = W - PX * 2, h / 2
-                    local amp = midY - 12
-                    local BEATS, N = 1.7, 72
-                    local segs, usableW = {}, math.max(usable, 1)
-                    for i = 1, N do
-                        local t0, t1 = (i - 1) / N, i / N
-                        local x0, x1 = PX + t0 * usableW, PX + t1 * usableW
-                        local y0, y1 = midY - sample(t0 * BEATS) * amp, midY - sample(t1 * BEATS) * amp
-                        local dx, dy = x1 - x0, y1 - y0
-                        segs[i] = {
-                            t = t1,
-                            obj = New("Frame", {
-                                Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, THICK),
-                                AnchorPoint = Vector2.new(0.5, 0.5),
-                                Position = UDim2.fromOffset((x0 + x1) / 2, (y0 + y1) / 2),
-                                Rotation = math.deg(math.atan2(dy, dx)),
-                                BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.8,
-                                BorderSizePixel = 0, Parent = screen,
-                            }, { Corner(100) }),
-                        }
-                    end
-
-                    -- Bright dot that rides the trace.
-                    local head = New("Frame", {
-                        Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5),
-                        BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = screen,
-                    }, { Corner(100), Stroke(Theme.Accent, 0.1) })
-
-                    -- Sweep the highlight left-to-right and let it loop.
-                    task.spawn(function()
-                        local clock = 0
-                        while screen.Parent do
-                            clock += task.wait(0.03)
-                            local accent = Theme.Accent
-                            local headX = (clock / 3.2) % 1
-                            for _, s in ipairs(segs) do
-                                local d = (headX - s.t) % 1
-                                local k = (d < 0.22) and (1 - d / 0.22) or 0
-                                s.obj.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), k * 0.5)
-                                s.obj.BackgroundTransparency = 0.8 - k * 0.65
-                            end
-                            head.Position = UDim2.fromOffset(
-                                PX + headX * usableW,
-                                midY - sample(headX * BEATS) * amp
-                            )
-                        end
-                    end)
+                    buildLifeline(screen, COL_W - 24, h, o)
                 end
 
                 -- Vertical slider primitive (value box on top, track in the middle,
@@ -1959,19 +1964,38 @@ function Library:CreateWindow(cfg)
                     -- so everything below it is nudged down by `topPad`.
                     local tog = o.Toggle
                     local topPad = tog and 42 or 0
+                    -- Optional rounded "bubble" wrapper: the column gains a panel
+                    -- behind it whose border joins the shared pulse loop, plus a
+                    -- small pop-in scale animation.
+                    local isBubble = o.Bubble
+                    local bx, by = isBubble and 14 or 0, isBubble and 12 or 0
                     local col = New("Frame", {
-                        Size = UDim2.fromOffset(w, h + topPad), BackgroundTransparency = 1,
+                        Size = UDim2.fromOffset(w + bx * 2, h + topPad + by * 2),
+                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = isBubble and 0.4 or 1,
                         LayoutOrder = o.Order or 0, Parent = parent,
-                    })
+                    }, isBubble and { Corner(16) } or nil)
+                    local root = col
+                    if isBubble then
+                        local bStroke = Stroke(Theme.Border, 0.7)
+                        bStroke.Parent = col
+                        makeGlow(bStroke)
+                        table.insert(boxPulses, bStroke)
+                        local scale = New("UIScale", { Scale = 0.85, Parent = col })
+                        Tween(scale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+                        root = New("Frame", {
+                            Size = UDim2.fromOffset(w, h + topPad), Position = UDim2.fromOffset(bx, by),
+                            BackgroundTransparency = 1, Parent = col,
+                        })
+                    end
                     local box = New("Frame", {
                         Size = UDim2.fromOffset(w, 20), Position = UDim2.fromOffset(0, topPad),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = col,
+                        BackgroundColor3 = Theme.FrameInactive, Parent = root,
                     }, { Corner(8), Stroke() })
                     local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local trackH = h - 20 - 22
                     local track = New("TextButton", {
                         Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),
-                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = col,
+                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = root,
                     }, { Corner(6) })
                     local fill = New("Frame", {
                         Size = UDim2.new(1, 0, 0, 0), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
@@ -1983,7 +2007,7 @@ function Library:CreateWindow(cfg)
                     }, { Corner(8), Stroke(Theme.Accent, 0.4) })
                     Label({ Text = string.upper(o.Name or ""), TextSize = 12, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.fromOffset(w, 16), Position = UDim2.new(0, 0, 1, -16),
-                        TextXAlignment = Enum.TextXAlignment.Center, Parent = col })
+                        TextXAlignment = Enum.TextXAlignment.Center, Parent = root })
                     local obj = {}
                     function obj:Set(v, instant)
                         v = math.clamp(v, min, max)
@@ -2023,7 +2047,7 @@ function Library:CreateWindow(cfg)
                         local tBtn = New("TextButton", {
                             Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0.5, 0),
                             Position = UDim2.new(0.5, 0, 0, 0),
-                            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = col,
+                            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = root,
                         }, { Corner(100), tStroke })
                         local tIcon = Icon(Icons.crown, 16, Theme.TextDisabled, {
                             AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = tBtn })
@@ -2062,10 +2086,14 @@ function Library:CreateWindow(cfg)
                     o = o or {}
                     local list = o.List or {}
                     local h = o.Height or 176
-                    -- Sliders carrying a circle toggle need extra room above the track.
-                    local pad = 0
-                    for _, cfg in ipairs(list) do if cfg.Toggle then pad = 42 end end
-                    local r = row(h + pad, o.Name)
+                    -- Sliders carrying a circle toggle need extra room above the track,
+                    -- and bubbled columns add a little padding on every side.
+                    local pad, bubble = 0, 0
+                    for _, cfg in ipairs(list) do
+                        if cfg.Toggle then pad = 42 end
+                        if cfg.Bubble then bubble = 24 end
+                    end
+                    local r = row(h + pad + bubble, o.Name)
                     local holder = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = r }, {
                         New("UIListLayout", {
                             FillDirection = Enum.FillDirection.Horizontal,
@@ -2160,7 +2188,10 @@ function Library:CreateWindow(cfg)
 
                 -- Display name (bold/blocky) + @username + game-id bubble.
                 local textX = pad + avSize + 14
-                local textW = CONTENT_W - textX - pcW - 24
+                local pcLeft = CONTENT_W - pad - pcW
+                -- When a lifeline is requested it takes the middle strip, so the
+                -- name/username block is narrowed to leave room for it.
+                local textW = o.Lifeline and 246 or (CONTENT_W - textX - pcW - 24)
                 Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
                     TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30),
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
@@ -2174,6 +2205,28 @@ function Library:CreateWindow(cfg)
                 Label({ Text = "ID  " .. tostring(o.GameId or LocalPlayer.UserId), Font = Theme.Font, TextSize = 12,
                     TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1),
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
+
+                -- Optional ECG "heartbeat" lifeline sitting between the identity
+                -- block and the player-count bubble.
+                if o.Lifeline then
+                    local lifeX = textX + textW + 14
+                    local lifeW = math.max(pcLeft - lifeX - 14, 80)
+                    local lifeStroke = Stroke(Theme.Border, 0.7)
+                    local lifeBubble = New("Frame", {
+                        Size = UDim2.fromOffset(lifeW, avSize), Position = UDim2.fromOffset(lifeX, pad),
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
+                    }, { Corner(14), lifeStroke })
+                    makeGlow(lifeStroke)
+                    table.insert(boxPulses, lifeStroke)
+                    Label({ Text = "HEARTBEAT", Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
+                        Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 0, 6),
+                        TextXAlignment = Enum.TextXAlignment.Center, Parent = lifeBubble })
+                    local lifeScreen = New("Frame", {
+                        Size = UDim2.new(1, -16, 1, -26), Position = UDim2.fromOffset(8, 22),
+                        BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
+                    })
+                    buildLifeline(lifeScreen, lifeW - 16, avSize - 26, { Padding = 6, Margin = 6, Beats = 2.1 })
+                end
 
                 local function refresh()
                     local n = 0

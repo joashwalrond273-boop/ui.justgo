@@ -506,6 +506,28 @@ function Library:CreateWindow(cfg)
     end
     makeGlow(menuStroke)
 
+    -- Gradients whose ColorSequence must follow the active theme. `build`
+    -- returns the sequence for the current Theme and is re-run on every theme
+    -- change (UIGradient colors otherwise stay frozen at their creation value).
+    local themeGradients = {}
+    local function themedGradient(props, build)
+        props = props or {}
+        props.Color = build()
+        local g = New("UIGradient", props)
+        table.insert(themeGradients, { grad = g, build = build })
+        return g
+    end
+    local function accentSolid() return ColorSequence.new(Theme.Accent) end
+    -- Group-box ("menu") panel tint: a bright accent on the left fading into a
+    -- deep shade of the same accent on the right, so it matches the theme.
+    local function panelTint()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.15)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.72)),
+        })
+    end
+
     -- Edge lightning: a red, jagged bolt that races around the entire menu border.
     local lightningStroke = New("UIStroke", {
         Color = Color3.fromRGB(255, 45, 45), Transparency = 0.1, Thickness = 2,
@@ -629,6 +651,7 @@ function Library:CreateWindow(cfg)
             if t[k] then Theme[k] = t[k] end
         end
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
+        for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
         -- Only the Violet theme shows the twinkling starfield.
         if starField then starField.Visible = (name == "Violet") end
@@ -697,11 +720,10 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(64, 2), Position = UDim2.fromOffset(36, 33),
         BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bubble,
     }, { Corner(100) })
-    New("UIGradient", {
-        Color = ColorSequence.new(Theme.Accent),
+    themedGradient({
         Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
         Parent = titleBar,
-    })
+    }, accentSolid)
     local titleShine = New("Frame", {
         Size = UDim2.fromOffset(16, 2), Position = UDim2.new(0, -16, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1),
         BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = titleBar,
@@ -735,7 +757,7 @@ function Library:CreateWindow(cfg)
         NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0), NumberSequenceKeypoint.new(1, 1),
     })
     New("UIGradient", { Transparency = tbFade, Parent = tabTitleBubble })
-    New("UIGradient", { Color = ColorSequence.new(Theme.Accent), Transparency = tbFade, Parent = tabTitleStroke })
+    themedGradient({ Transparency = tbFade, Parent = tabTitleStroke }, accentSolid)
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
 
@@ -1452,16 +1474,8 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, 0, 1, -boxY), Position = UDim2.fromOffset(0, boxY),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
-                -- Panel tint: crimson on the left, slowly fading into a dark
-                -- red on the right.
-                New("UIGradient", {
-                    Rotation = 0,
-                    Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 110)),
-                        ColorSequenceKeypoint.new(1, Color3.fromRGB(72, 8, 20)),
-                    }),
-                    Parent = box,
-                })
+                -- Panel tint follows the active theme (bright accent -> deep shade).
+                themedGradient({ Rotation = 0, Parent = box }, panelTint)
                 local list = New("ScrollingFrame", {
                     Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,

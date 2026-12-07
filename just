@@ -1211,8 +1211,6 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
         }, { Corner(13), subBarStroke })
-        makeGlow(subBarStroke)
-        table.insert(boxPulses, subBarStroke)
         local subScale = New("UIScale", { Scale = 1, Parent = subBar })
         -- Sliding highlight that glides to the active section.
         local subPill = New("Frame", {
@@ -2277,8 +2275,6 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(lifeW, avSize), Position = UDim2.fromOffset(lifeX, pad),
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
                     }, { Corner(14), lifeStroke })
-                    makeGlow(lifeStroke)
-                    table.insert(boxPulses, lifeStroke)
                     local lifeScreen = New("Frame", {
                         Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
                         BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,

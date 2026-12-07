@@ -1022,11 +1022,16 @@ function Library:CreateWindow(cfg)
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
     local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
+    -- Scales from the page's top-left corner (nearest the rail tab) so switching
+    -- tabs reads as the page growing out of the tab that was tapped.
+    local pageScale = New("UIScale", { Scale = 1, Parent = pageHolder })
 
     local function animatePage()
         fade.GroupTransparency = 1
-        pageHolder.Position = UDim2.fromOffset(80, 116)
+        pageScale.Scale = 0.9
+        pageHolder.Position = UDim2.fromOffset(60, 116)
         Tween(fade, 0.42, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+        Tween(pageScale, 0.42, { Scale = 1 }, Enum.EasingStyle.Back)
         Tween(pageHolder, 0.42, { Position = UDim2.fromOffset(80, 108) }, Enum.EasingStyle.Quint)
     end
     Window.Animate = animatePage
@@ -1665,6 +1670,8 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
                         BackgroundColor3 = Theme.Accent, Parent = bar,
                     }, { Corner(9), grabGlow })
+                    Icon(Icons.crown, 10, Theme.Button, {
+                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = grab })
                     -- Soft halo that travels with the knob for a glowing look
                     New("Frame", {
                         Size = UDim2.fromScale(2.1, 2.1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),

@@ -59,17 +59,17 @@ local RunService       = game:GetService("RunService")
 local LocalPlayer      = Players.LocalPlayer
 
 local Theme = {
-    Accent        = Color3.fromRGB(220, 20, 60),   -- crimson
+    Accent        = Color3.fromRGB(160, 14, 36),   -- darker red
     Text          = Color3.fromRGB(255, 255, 255),
-    TextDisabled  = Color3.fromRGB(158, 122, 130),
+    TextDisabled  = Color3.fromRGB(150, 112, 120),
     Border        = Color3.fromRGB(255, 255, 255),  BorderTransparency = 0.97,
-    FrameInactive = Color3.fromRGB(24, 9, 13),
-    FrameActive   = Color3.fromRGB(48, 15, 23),
-    Button        = Color3.fromRGB(30, 11, 16),
-    ButtonHovered = Color3.fromRGB(50, 17, 24),
-    ButtonActive  = Color3.fromRGB(70, 23, 32),
-    GroupBoxBg    = Color3.fromRGB(20, 8, 11),
-    WindowBg      = Color3.fromRGB(10, 4, 6),
+    FrameInactive = Color3.fromRGB(21, 6, 10),
+    FrameActive   = Color3.fromRGB(43, 11, 17),
+    Button        = Color3.fromRGB(25, 7, 12),
+    ButtonHovered = Color3.fromRGB(45, 12, 19),
+    ButtonActive  = Color3.fromRGB(64, 18, 27),
+    GroupBoxBg    = Color3.fromRGB(16, 4, 7),
+    WindowBg      = Color3.fromRGB(8, 2, 4),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
     TextSize      = 17,
@@ -82,17 +82,17 @@ local THEME_COLOR_KEYS = {
 }
 local Themes = {
     Crimson = {
-        Accent        = Color3.fromRGB(220, 20, 60),
+        Accent        = Color3.fromRGB(160, 14, 36),
         Text          = Color3.fromRGB(255, 255, 255),
-        TextDisabled  = Color3.fromRGB(158, 122, 130),
+        TextDisabled  = Color3.fromRGB(150, 112, 120),
         Border        = Color3.fromRGB(255, 255, 255),
-        FrameInactive = Color3.fromRGB(24, 9, 13),
-        FrameActive   = Color3.fromRGB(48, 15, 23),
-        Button        = Color3.fromRGB(30, 11, 16),
-        ButtonHovered = Color3.fromRGB(50, 17, 24),
-        ButtonActive  = Color3.fromRGB(70, 23, 32),
-        GroupBoxBg    = Color3.fromRGB(20, 8, 11),
-        WindowBg      = Color3.fromRGB(10, 4, 6),
+        FrameInactive = Color3.fromRGB(21, 6, 10),
+        FrameActive   = Color3.fromRGB(43, 11, 17),
+        Button        = Color3.fromRGB(25, 7, 12),
+        ButtonHovered = Color3.fromRGB(45, 12, 19),
+        ButtonActive  = Color3.fromRGB(64, 18, 27),
+        GroupBoxBg    = Color3.fromRGB(16, 4, 7),
+        WindowBg      = Color3.fromRGB(8, 2, 4),
     },
     Golden = {
         Accent        = Color3.fromRGB(255, 191, 64),
@@ -1418,6 +1418,9 @@ function Library:CreateWindow(cfg)
 
             -- Builds the whole element set (checkbox/slider/...) inside an already
             -- positioned holder. `gw` is the holder's width so titles/labels size right.
+            -- Menus registered here replay their entrance animation each time this
+            -- section's page becomes visible.
+            local introBoxes, introHooked = {}, false
             local function buildGroup(holder, gname, gicon, gw)
                 local G = {}
                 -- A group created with no name renders header-less: the box fills the
@@ -1440,6 +1443,31 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, 0, 1, -boxY), Position = UDim2.fromOffset(0, boxY),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
+
+                -- Entrance animation: whenever this page (re)appears, the menus
+                -- rise + pop into place one after another instead of just fading
+                -- in as a flat block.
+                table.insert(introBoxes, { obj = box, y = boxY })
+                if not introHooked then
+                    introHooked = true
+                    page:GetPropertyChangedSignal("Visible"):Connect(function()
+                        if not page.Visible then return end
+                        for i, e in ipairs(introBoxes) do
+                            local b = e.obj
+                            if b.Parent then
+                                task.delay((i - 1) * 0.05, function()
+                                    if not b.Parent or not page.Visible then return end
+                                    b.Position = UDim2.new(0, 0, 0, e.y + 16)
+                                    local sc = b:FindFirstChild("MenuIntroScale")
+                                    if not sc then sc = New("UIScale", { Name = "MenuIntroScale", Scale = 1, Parent = b }) end
+                                    sc.Scale = 0.93
+                                    Tween(b, 0.4, { Position = UDim2.new(0, 0, 0, e.y) }, Enum.EasingStyle.Quint)
+                                    Tween(sc, 0.5, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+                                end)
+                            end
+                        end
+                    end)
+                end
                 local list = New("ScrollingFrame", {
                     Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,

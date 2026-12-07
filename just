@@ -1110,14 +1110,20 @@ function Library:CreateWindow(cfg)
             -- positioned holder. `gw` is the holder's width so titles/labels size right.
             local function buildGroup(holder, gname, gicon, gw)
                 local G = {}
-                local tx = 12
-                if gicon then
-                    Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
-                    tx = 28
+                -- A group created with no name renders header-less: the box fills the
+                -- whole holder so there is no empty title strip above it.
+                local headerless = (gname == nil or gname == "")
+                local boxY = headerless and 0 or 24
+                if not headerless then
+                    local tx = 12
+                    if gicon then
+                        Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
+                        tx = 28
+                    end
+                    Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 end
-                Label({ Text = string.upper(gname or ""), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 local box = New("Frame", {
-                    Size = UDim2.new(1, 0, 1, -24), Position = UDim2.fromOffset(0, 24),
+                    Size = UDim2.new(1, 0, 1, -boxY), Position = UDim2.fromOffset(0, boxY),
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), Stroke() })
                 local list = New("ScrollingFrame", {
@@ -1684,17 +1690,22 @@ function Library:CreateWindow(cfg)
                     local suffix = o.Suffix or ""
                     local w = o.Width or 92
                     local h = o.Height or 176
+                    -- When a circle toggle is requested it sits on top of the column,
+                    -- so everything below it is nudged down by `topPad`.
+                    local tog = o.Toggle
+                    local topPad = tog and 42 or 0
                     local col = New("Frame", {
-                        Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1,
+                        Size = UDim2.fromOffset(w, h + topPad), BackgroundTransparency = 1,
                         LayoutOrder = o.Order or 0, Parent = parent,
                     })
                     local box = New("Frame", {
-                        Size = UDim2.fromOffset(w, 20), BackgroundColor3 = Theme.FrameInactive, Parent = col,
+                        Size = UDim2.fromOffset(w, 20), Position = UDim2.fromOffset(0, topPad),
+                        BackgroundColor3 = Theme.FrameInactive, Parent = col,
                     }, { Corner(8), Stroke() })
                     local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local trackH = h - 20 - 22
                     local track = New("TextButton", {
-                        Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 26),
+                        Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = col,
                     }, { Corner(6) })
                     local fill = New("Frame", {
@@ -1738,6 +1749,46 @@ function Library:CreateWindow(cfg)
                     end)
                     obj:Set(val, true)
                     reg(o.Flag, obj)
+
+                    -- Optional circular toggle that rests on top of this slider column.
+                    -- A round button with the crown glyph; lights up in the accent colour
+                    -- when the flag is enabled.
+                    if tog then
+                        local tStroke = Stroke()
+                        local tBtn = New("TextButton", {
+                            Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0.5, 0),
+                            Position = UDim2.new(0.5, 0, 0, 0),
+                            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = col,
+                        }, { Corner(100), tStroke })
+                        local tIcon = Icon(Icons.crown, 16, Theme.TextDisabled, {
+                            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = tBtn })
+                        local tState = tog.Default or false
+                        local tObj = {}
+                        function tObj:Set(v)
+                            tState = v
+                            Tween(tBtn, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
+                            Tween(tIcon, .3, { ImageColor3 = v and Theme.Text or Theme.TextDisabled }, Enum.EasingStyle.Quint)
+                            Tween(tStroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
+                            flag(tog.Flag, v)
+                            if tog.Callback then task.spawn(tog.Callback, v) end
+                        end
+                        function tObj:Get() return tState end
+                        if tState then
+                            tBtn.BackgroundColor3 = Theme.Accent
+                            tIcon.ImageColor3 = Theme.Text
+                            tStroke.Color = Theme.Accent; tStroke.Transparency = 0.5
+                        end
+                        tBtn.MouseButton1Click:Connect(function()
+                            local nv = not tState
+                            tObj:Set(nv)
+                            if nv and Window.Notify and tog.Notify ~= false then
+                                Window:Notify(tog.Name or o.Name or "", "Enabled")
+                            end
+                        end)
+                        flag(tog.Flag, tState)
+                        reg(tog.Flag, tObj)
+                        obj.Toggle = tObj
+                    end
                     return obj
                 end
 
@@ -1746,7 +1797,10 @@ function Library:CreateWindow(cfg)
                     o = o or {}
                     local list = o.List or {}
                     local h = o.Height or 176
-                    local r = row(h, o.Name)
+                    -- Sliders carrying a circle toggle need extra room above the track.
+                    local pad = 0
+                    for _, cfg in ipairs(list) do if cfg.Toggle then pad = 42 end end
+                    local r = row(h + pad, o.Name)
                     local holder = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = r }, {
                         New("UIListLayout", {
                             FillDirection = Enum.FillDirection.Horizontal,
@@ -1767,7 +1821,7 @@ function Library:CreateWindow(cfg)
                 -- Single vertical slider on its own row.
                 function G:AddVerticalSlider(o)
                     o = o or {}
-                    local r = row(o.Height or 176, o.Name)
+                    local r = row((o.Height or 176) + (o.Toggle and 42 or 0), o.Name)
                     return buildVSlider(r, o)
                 end
 

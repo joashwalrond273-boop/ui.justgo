@@ -1628,10 +1628,10 @@ function Library:CreateWindow(cfg)
                     local min, max = o.Min or 0, o.Max or 100
                     local val = math.clamp(o.Default or min, min, max)
                     local suffix = o.Suffix or ""
-                    local r = row(16, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
+                    local r = row(26, o.Name)
+                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -140, 1, 0), Parent = r })
                     local bar = New("TextButton", {
-                        Size = UDim2.fromOffset(92, 4), Position = UDim2.new(1, -130, 0, 6),
+                        Size = UDim2.fromOffset(92, 8), Position = UDim2.new(1, -130, 0, 9),
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(5) })
                     local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
@@ -1662,19 +1662,19 @@ function Library:CreateWindow(cfg)
                     })
                     local grabGlow = Stroke(Theme.Accent, 0.35); grabGlow.Thickness = 3
                     local grab = New("Frame", {
-                        Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
+                        Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
                         BackgroundColor3 = Theme.Accent, Parent = bar,
-                    }, { Corner(6), grabGlow })
+                    }, { Corner(9), grabGlow })
                     -- Soft halo that travels with the knob for a glowing look
                     New("Frame", {
                         Size = UDim2.fromScale(2.1, 2.1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                         BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 0, Parent = grab,
                     }, { Corner(100) })
                     local box = New("Frame", {
-                        Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
+                        Size = UDim2.fromOffset(34, 22), Position = UDim2.new(1, -34, 0, 2),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
                     }, { Corner(8), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                    local vt = Label({ Text = "", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local obj = {}
                     function obj:Set(v, instant)
                         v = math.clamp(v, min, max)

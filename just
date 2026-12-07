@@ -1975,10 +1975,12 @@ function Library:CreateWindow(cfg)
                 function G:AddStat(o)
                     o = o or {}
                     local r = row(o.Height or 74, o.Name)
+                    local cardStroke = Stroke(Theme.Accent, 0.4)
+                    cardStroke.Thickness = 1.8
                     local card = New("Frame", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
                         BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(12), Stroke() })
+                    }, { Corner(12), cardStroke })
                     Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 12),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = card })
@@ -2035,7 +2037,8 @@ function Library:CreateWindow(cfg)
                     }, isBubble and { Corner(16) } or nil)
                     local root = col
                     if isBubble then
-                        local bStroke = Stroke(Theme.Border, 0.7)
+                        local bStroke = Stroke(Theme.Accent, 0.4)
+                        bStroke.Thickness = 1.8
                         bStroke.Parent = col
                         makeGlow(bStroke)
                         table.insert(boxPulses, bStroke)
@@ -2216,15 +2219,47 @@ function Library:CreateWindow(cfg)
                 local pad = 10
                 local avSize = H - pad * 2
 
-                -- Huge profile picture bubble on the very left edge.
+                -- Huge profile picture bubble on the very left edge. It wears a
+                -- red ring whose bright highlight keeps spinning around the
+                -- picture, so the avatar reads as alive.
+                local avStroke = Stroke(Theme.Accent, 0.25)
+                avStroke.Thickness = 2
                 local avBubble = New("Frame", {
                     Size = UDim2.fromOffset(avSize, avSize), Position = UDim2.fromOffset(pad, pad),
                     BackgroundColor3 = Theme.Button, Parent = box,
-                }, { Corner(100), Stroke(Theme.Accent, 0.45) })
+                }, { Corner(100), avStroke })
+                local avRing = New("UIGradient", {
+                    Rotation = 0,
+                    Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0.00, Theme.Accent),
+                        ColorSequenceKeypoint.new(0.18, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.85)),
+                        ColorSequenceKeypoint.new(0.36, Theme.Accent),
+                        ColorSequenceKeypoint.new(1.00, Theme.Accent),
+                    }),
+                    Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0.00, 0.5),
+                        NumberSequenceKeypoint.new(0.18, 0.0),
+                        NumberSequenceKeypoint.new(0.36, 0.5),
+                        NumberSequenceKeypoint.new(1.00, 0.5),
+                    }),
+                    Parent = avStroke,
+                })
                 local avImg = New("ImageLabel", {
                     Size = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                     BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
                 }, { Corner(100) })
+                task.spawn(function()
+                    local rot, clock = 0, 0
+                    while avBubble.Parent do
+                        avRing.Rotation = rot
+                        rot = (rot + 2.6) % 360
+                        clock += task.wait(0.03)
+                        -- Gentle breathing so the ring feels alive.
+                        local wave = (math.sin(clock * 2.4) + 1) * 0.5
+                        avStroke.Transparency = 0.15 + wave * 0.25
+                        avStroke.Thickness = 1.6 + wave * 1.2
+                    end
+                end)
                 task.spawn(function()
                     local ok, img = pcall(function()
                         return Players:GetUserThumbnailAsync(o.UserId or LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)

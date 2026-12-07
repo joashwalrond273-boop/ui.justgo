@@ -72,7 +72,7 @@ local Theme = {
     WindowBg      = Color3.fromRGB(10, 4, 6),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
-    TextSize      = 17,
+    TextSize      = 19,
 }
 
 -- Selectable themes. "Crimson" is the default look the menu ships with.
@@ -402,10 +402,10 @@ function Library:CreateWindow(cfg)
         }, { Corner(100) })
         Icon(Icons.crown, 12, Theme.Button, {
             AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 52, Parent = badge })
-        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 13, TextColor3 = Theme.Text,
-            Size = UDim2.new(1, -40, 0, 14), Position = UDim2.fromOffset(37, 5), ZIndex = 51, Parent = card })
-        Label({ Text = text, Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
-            Size = UDim2.new(1, -40, 0, 13), Position = UDim2.fromOffset(37, 20), ZIndex = 51, Parent = card })
+        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 14, TextColor3 = Theme.Text,
+            Size = UDim2.new(1, -40, 0, 15), Position = UDim2.fromOffset(37, 5), ZIndex = 51, Parent = card })
+        Label({ Text = text, Font = Theme.Font, TextSize = 12, TextColor3 = Theme.TextDisabled,
+            Size = UDim2.new(1, -40, 0, 13), Position = UDim2.fromOffset(37, 21), ZIndex = 51, Parent = card })
         local pop = New("UIScale", { Scale = 0.7, Parent = card })
         Tween(pop, .4, { Scale = 1 }, Enum.EasingStyle.Back)
         Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
@@ -686,7 +686,7 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), titleStroke })
-    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 23, TextColor3 = Theme.Text,
+    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 25, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(36, 0), Parent = bubble })
     New("UIStroke", { Color = Theme.Accent, Transparency = 0.35, Thickness = 1, Parent = titleLabel })
     local titleCrown = Icon(Icons.crown, 19, Theme.Accent, {
@@ -736,7 +736,7 @@ function Library:CreateWindow(cfg)
     })
     New("UIGradient", { Transparency = tbFade, Parent = tabTitleBubble })
     New("UIGradient", { Color = ColorSequence.new(Theme.Accent), Transparency = tbFade, Parent = tabTitleStroke })
-    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
+    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
 
     -- Search bar for the current tab (bigger, with a breathing glow)
@@ -1629,9 +1629,9 @@ function Library:CreateWindow(cfg)
                     local val = math.clamp(o.Default or min, min, max)
                     local suffix = o.Suffix or ""
                     local r = row(26, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -140, 1, 0), Parent = r })
+                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -152, 1, 0), Parent = r })
                     local bar = New("TextButton", {
-                        Size = UDim2.fromOffset(92, 8), Position = UDim2.new(1, -130, 0, 9),
+                        Size = UDim2.fromOffset(92, 8), Position = UDim2.new(1, -142, 0, 9),
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(5) })
                     local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
@@ -1674,7 +1674,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(34, 22), Position = UDim2.new(1, -34, 0, 2),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
                     }, { Corner(8), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                    local vt = Label({ Text = "", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local obj = {}
                     function obj:Set(v, instant)
                         v = math.clamp(v, min, max)
@@ -1919,7 +1919,7 @@ function Library:CreateWindow(cfg)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -75, 1, 0), Parent = r })
                     local b = New("TextButton", {
                         Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
-                        AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 13,
+                        AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 14,
                         TextColor3 = Theme.TextDisabled, Parent = r,
                     }, { Corner(8), Stroke() })
                     local obj = {}
@@ -1996,7 +1996,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
                         BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
                     }, { Corner(12), Stroke() })
-                    Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
+                    Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 14, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 12),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = card })
                     local valueLbl = Label({ Text = tostring(o.Default or "0"), Font = Theme.FontBold,
@@ -2068,7 +2068,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(w, 20), Position = UDim2.fromOffset(0, topPad),
                         BackgroundColor3 = Theme.FrameInactive, Parent = root,
                     }, { Corner(8), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                    local vt = Label({ Text = "", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local trackH = h - 20 - 22
                     local track = New("TextButton", {
                         Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),

@@ -696,7 +696,9 @@ function Library:CreateWindow(cfg)
         -- Active so presses on the rail are consumed here instead of falling
         -- through to the header drag area (only the arrow may move the section).
         Active = true,
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, ZIndex = 6, Parent = main,
+        -- Brighter fill (matches the floating menu button) so the strip reads as
+        -- a lit panel instead of a near-black slab.
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.08, ZIndex = 6, Parent = main,
     }, { Corner(28), tabBubbleStroke })
     -- Lets the rail pop/lift while it is being dragged to a new dock.
     local tabBubbleScale = New("UIScale", { Scale = 1, Parent = tabBubble })
@@ -710,7 +712,7 @@ function Library:CreateWindow(cfg)
             local wave = (math.sin(clock * 2.2) + 1) * 0.5
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.16 - wave * 0.08
+            tabBubble.BackgroundTransparency = 0.08 - wave * 0.05
         end
     end)
 
@@ -1245,7 +1247,7 @@ function Library:CreateWindow(cfg)
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 100, 0, 110),
+        Position = UDim2.new(0, 60, 0, 110),
         BackgroundColor3 = Theme.Button,
         AutoButtonColor = false,
         Text = "",
@@ -1336,9 +1338,7 @@ function Library:CreateWindow(cfg)
             arrowBtn = New("TextButton", {
                 Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
                 BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
-                -- Pinned to the top of the rail (lowest order wins regardless of
-                -- the order tabs were registered in - Config is added last).
-                LayoutOrder = -1, ZIndex = 6, Parent = tabList,
+                LayoutOrder = nextOrder(), ZIndex = 6, Parent = tabList,
             }, { Corner(10), Stroke() })
             arrowGlyph = New("Frame", {
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),

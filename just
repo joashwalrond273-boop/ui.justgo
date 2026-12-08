@@ -673,8 +673,8 @@ function Library:CreateWindow(cfg)
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
         -- Only the Violet theme shows the twinkling background starfield.
         if starField then starField.Visible = (name == "Violet") end
-        -- The Cyberpunk theme uses the Sci-Fi font
-        if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
+        -- Violet and Cyberpunk ship with the Sci-Fi font.
+        if (name == "Violet" or name == "Cyberpunk") and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
     Window.Themes = Themes
 

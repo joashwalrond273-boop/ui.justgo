@@ -677,31 +677,11 @@ function Library:CreateWindow(cfg)
     -- Tabs sit in their own rounded bubble. The profile bubble that used to sit
     -- above the rail has been removed, so the bubble now reaches the very top.
     local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 24
-    -- Metrics used when the tab section is docked to the top instead of the side.
-    -- The strip sits in the gap the rail vacated: right of the (now wider) title
-    -- bubble and left of the search box, so nothing overlaps.
-    local TOPBAR_X, TOPBAR_Y, TOPBAR_W, TOPBAR_H = 196, 11, 384, 44
-    -- Content metrics for each dock (the side leaves room for the rail; the top
-    -- reclaims that space so the panels widen leftward).
-    local SIDE_CONTENT_X, SIDE_CONTENT_W = 80, WIDTH - 94
-    local TOP_CONTENT_X, TOP_CONTENT_W = 6, 840
-    -- Title bubble X per dock (side: snug top-left; top: pushed into the rail gap).
-    local SIDE_TITLE_X, TOP_TITLE_X = 80, 6
-    -- Orientation of the tab list (swapped when docking side <-> top).
-    local railVertical = true
-    local arrowBaseRot = 0
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
-        -- Active so presses on the rail are consumed here instead of falling
-        -- through to the header drag area (only the arrow may move the section).
-        Active = true,
-        -- Brighter fill (matches the floating menu button) so the strip reads as
-        -- a lit panel instead of a near-black slab.
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.08, ZIndex = 6, Parent = main,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, Parent = main,
     }, { Corner(28), tabBubbleStroke })
-    -- Lets the rail pop/lift while it is being dragged to a new dock.
-    local tabBubbleScale = New("UIScale", { Scale = 1, Parent = tabBubble })
     makeGlow(tabBubbleStroke)
 
     -- Pulsing glow around the tab bubble
@@ -712,7 +692,7 @@ function Library:CreateWindow(cfg)
             local wave = (math.sin(clock * 2.2) + 1) * 0.5
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.08 - wave * 0.05
+            tabBubble.BackgroundTransparency = 0.16 - wave * 0.08
         end
     end)
 
@@ -733,7 +713,7 @@ function Library:CreateWindow(cfg)
     end)
 
     -- Faint divider under the header
-    local divider = New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
+    New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
 
     local title = cfg.Title or "URIEL"
 
@@ -845,14 +825,6 @@ function Library:CreateWindow(cfg)
     Window.Searchables = {}
     Window.SearchQuery = ""
     Window.Elements = {}
-    -- Registries so the content can be re-laid-out when the tab section is docked
-    -- to the side or the top (including the panels widening into the freed space).
-    -- `curContentW` is the live content width the headers read from; `headerRelayouts`
-    -- holds per-header callbacks that recompute their inner layout when it changes;
-    -- `pageBoxes` groups every panel's UIScale so pages can stagger their entrance.
-    local curContentW = CONTENT_W
-    local headerRelayouts = {}
-    local pageBoxes = {}
     local function runSearch()
         local q = (Window.SearchQuery or ""):lower()
         local page = Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Page
@@ -870,13 +842,12 @@ function Library:CreateWindow(cfg)
 
     local tabLayout = New("UIListLayout", {
         Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
-        FillDirection = Enum.FillDirection.Vertical,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
         VerticalAlignment = Enum.VerticalAlignment.Center,
     })
     local tabPad = New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) })
     local tabList = New("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 6, Parent = tabBubble,
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, { tabLayout, tabPad })
     local order = 0
     local function nextOrder() order += 1 return order end
@@ -896,27 +867,15 @@ function Library:CreateWindow(cfg)
     -- items, bottom edge) is identical and the column always fits inside the bubble.
     local railItems = {}
     local function layoutRail()
-        if railVertical then
-            local total, n = 0, 0
-            for _, it in ipairs(railItems) do
-                if it.obj.Parent == tabList then total += it.h; n += 1 end
-            end
-            if n == 0 then return end
-            local gap = math.max(0, (RAIL_H - total) / (n + 1))
-            tabLayout.Padding = UDim.new(0, gap)
-            tabPad.PaddingTop = UDim.new(0, gap)
-            tabPad.PaddingBottom = UDim.new(0, gap)
-        else
-            local total, n = 0, 0
-            for _, it in ipairs(railItems) do
-                if it.obj.Parent == tabList then total += it.obj.Size.X.Offset; n += 1 end
-            end
-            if n == 0 then return end
-            local gap = math.max(2, (TOPBAR_W - total) / (n + 1))
-            tabLayout.Padding = UDim.new(0, gap)
-            tabPad.PaddingTop = UDim.new(0, 2)
-            tabPad.PaddingBottom = UDim.new(0, 2)
+        local total, n = 0, 0
+        for _, it in ipairs(railItems) do
+            if it.obj.Parent == tabList then total += it.h; n += 1 end
         end
+        if n == 0 then return end
+        local gap = math.max(0, (RAIL_H - total) / (n + 1))
+        tabLayout.Padding = UDim.new(0, gap)
+        tabPad.PaddingTop = UDim.new(0, gap)
+        tabPad.PaddingBottom = UDim.new(0, gap)
     end
 
     -- Show / hide whole groups of tabs, animating the buttons that slide in.
@@ -1099,107 +1058,13 @@ function Library:CreateWindow(cfg)
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
     local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
-    local fadeScale = New("UIScale", { Scale = 1, Parent = fade })
 
-    -- Every time a tab / subtab page is shown the menus rise into place: the whole
-    -- page fades + glides up, and each panel pops in with a short stagger so the
-    -- content reads as if it flows out of the tab the user just tapped.
+    -- Plain cross-fade whenever a tab / subtab page is shown.
     local function animatePage()
-        local page = Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Page
         fade.GroupTransparency = 1
-        Tween(fade, 0.32, { GroupTransparency = 0 }, Enum.EasingStyle.Quart)
-        fadeScale.Scale = 0.985
-        Tween(fadeScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-        if page then
-            page.Position = UDim2.fromOffset(0, 16)
-            Tween(page, 0.4, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-            local boxes = pageBoxes[page]
-            if boxes then
-                for i, sc in ipairs(boxes) do
-                    sc.Scale = 0.94
-                    task.delay((i - 1) * 0.04, function()
-                        if sc.Parent then Tween(sc, 0.45, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end
-                    end)
-                end
-            end
-        end
+        Tween(fade, 0.35, { GroupTransparency = 0 }, Enum.EasingStyle.Quart)
     end
     Window.Animate = animatePage
-
-    -- Re-dock the tab section: side (vertical rail) <-> top (horizontal strip above
-    -- the section bar). The headers + page area slide/widen to reclaim the rail
-    -- space when the tabs move up, and the active-tab name bubble is swapped out.
-    local function applyDock(toTop)
-        railVertical = not toTop
-        arrowBaseRot = toTop and -90 or 0
-        local cx = toTop and TOP_CONTENT_X or SIDE_CONTENT_X
-        local cw = toTop and TOP_CONTENT_W or SIDE_CONTENT_W
-        curContentW = cw
-        Tween(divider, 0.5, { Position = UDim2.fromOffset(cx, 62), Size = UDim2.fromOffset(cw, 1) }, Enum.EasingStyle.Quint)
-        Tween(subHolder, 0.5, { Position = UDim2.fromOffset(cx, 74), Size = UDim2.fromOffset(cw, 26) }, Enum.EasingStyle.Quint)
-        Tween(pageHolder, 0.5, { Position = UDim2.fromOffset(cx, 108), Size = UDim2.fromOffset(cw, 377) }, Enum.EasingStyle.Quint)
-        Tween(bubble, 0.5, {
-            Position = UDim2.fromOffset(toTop and TOP_TITLE_X or SIDE_TITLE_X, 12),
-            Size = UDim2.fromOffset(toTop and 186 or 130, 42),
-        }, Enum.EasingStyle.Quint)
-        -- The active-tab name bubble only makes sense while the rail is on the side.
-        tabTitleBubble.Visible = not toTop
-        for _, fn in ipairs(headerRelayouts) do fn() end
-        Tween(tabBubble, 0.5, {
-            Position = toTop and UDim2.fromOffset(TOPBAR_X, TOPBAR_Y) or UDim2.fromOffset(RAIL_X, 12),
-            Size = toTop and UDim2.fromOffset(TOPBAR_W, TOPBAR_H) or UDim2.fromOffset(RAIL_W, RAIL_H),
-        }, Enum.EasingStyle.Quint)
-        -- When the strip is parked on top it grows into the header row, so the
-        -- search bar tucks in shorter to make room (its right edge stays put).
-        Tween(searchFrame, 0.5, {
-            Position = UDim2.fromOffset(toTop and (WIDTH - 260) or (WIDTH - 404), 12),
-            Size = UDim2.fromOffset(toTop and 196 or 340, 42),
-        }, Enum.EasingStyle.Quint)
-        tabLayout.FillDirection = toTop and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
-        if arrowGlyph then arrowGlyph.Rotation = arrowBaseRot + ((currentGroup == 2) and 180 or 0) end
-        for _, it in ipairs(railItems) do
-            it.obj.Size = toTop and it.hSize or it.vSize
-            if it.icon then
-                it.icon.Size = toTop and UDim2.fromOffset(18, 18) or UDim2.fromOffset(24, 24)
-                -- Spin each glyph about its centre so the strip visibly rotates into place.
-                it.icon.Rotation = toTop and 90 or -90
-                Tween(it.icon, 0.5, { Rotation = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            end
-        end
-        layoutRail()
-    end
-
-    -- Long-press the arrows (2s) to detach the tab section, drag it to the section
-    -- bar to dock the tabs on top, then long-press + drag it back to return to the side.
-    local railDragging, railDragAnchor, railDragStart = false, nil, nil
-    local suppressClick = false
-    local function beginRailDrag()
-        railDragging = true
-        suppressClick = true
-        railDragAnchor, railDragStart = nil, nil
-        Tween(tabBubbleScale, 0.25, { Scale = 1.12 }, Enum.EasingStyle.Back)
-    end
-    local function endRailDrag()
-        railDragging = false
-        Tween(tabBubbleScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Quint)
-        -- Dropping in the upper band (at/above the section bar) docks the tabs on top.
-        applyDock(tabBubble.Position.Y.Offset < 110)
-        task.delay(0.25, function() suppressClick = false end)
-    end
-    UserInputService.InputChanged:Connect(function(input)
-        if not railDragging then return end
-        local it = input.UserInputType
-        if it ~= Enum.UserInputType.MouseMovement and it ~= Enum.UserInputType.Touch then return end
-        if not railDragAnchor then
-            railDragAnchor, railDragStart = input.Position, tabBubble.Position
-            return
-        end
-        local s = uiScale.Scale
-        if s <= 0 then s = 1 end
-        local d = (input.Position - railDragAnchor) / s
-        tabBubble.Position = UDim2.new(railDragStart.X.Scale, railDragStart.X.Offset + d.X,
-            railDragStart.Y.Scale, railDragStart.Y.Offset + d.Y)
-    end)
 
     do
         local dragging, dragStart, startPos
@@ -1230,7 +1095,7 @@ function Library:CreateWindow(cfg)
         moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
         moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
         UserInputService.InputChanged:Connect(function(input)
-            if dragging and not railDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - dragStart
                 main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
             end
@@ -1247,7 +1112,7 @@ function Library:CreateWindow(cfg)
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 60, 0, 110),
+        Position = UDim2.new(0, 100, 0, 110),
         BackgroundColor3 = Theme.Button,
         AutoButtonColor = false,
         Text = "",
@@ -1338,67 +1203,33 @@ function Library:CreateWindow(cfg)
             arrowBtn = New("TextButton", {
                 Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
                 BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
-                LayoutOrder = nextOrder(), ZIndex = 6, Parent = tabList,
+                LayoutOrder = nextOrder(), Parent = tabList,
             }, { Corner(10), Stroke() })
             arrowGlyph = New("Frame", {
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 6, Parent = arrowBtn,
+                Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
             })
             Label({ Text = "▲", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), ZIndex = 6, Parent = arrowGlyph })
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), Parent = arrowGlyph })
             Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), ZIndex = 6, Parent = arrowGlyph })
-            -- Fills over 2s of holding, signalling that the tab section is detaching.
-            local holdBar = New("Frame", {
-                Size = UDim2.new(0, 0, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Theme.Accent,
-                BackgroundTransparency = 0.2, BorderSizePixel = 0, ZIndex = 6, Parent = arrowBtn,
-            }, { Corner(6) })
-            table.insert(railItems, { obj = arrowBtn, h = 26, vSize = UDim2.fromOffset(RAIL_W - 18, 26), hSize = UDim2.fromOffset(32, 32) })
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
+            table.insert(railItems, { obj = arrowBtn, h = 26 })
             arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
             arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
             arrowBtn.MouseButton1Click:Connect(function()
-                if suppressClick then suppressClick = false return end
                 currentGroup = (currentGroup == 1) and 2 or 1
                 if arrowGlyph then
-                    Tween(arrowGlyph, .4, { Rotation = arrowBaseRot + ((currentGroup == 2) and 180 or 0) }, Enum.EasingStyle.Back)
+                    Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
-            end)
-            -- Press and hold the arrows for 2s to detach the whole tab section.
-            local holding, holdToken = false, nil
-            arrowBtn.InputBegan:Connect(function(input)
-                local it = input.UserInputType
-                if it ~= Enum.UserInputType.MouseButton1 and it ~= Enum.UserInputType.Touch then return end
-                holding = true
-                local token = {}
-                holdToken = token
-                local t0 = os.clock()
-                task.spawn(function()
-                    while holdToken == token and holding and arrowBtn.Parent do
-                        local p = math.clamp((os.clock() - t0) / 2, 0, 1)
-                        holdBar.Size = UDim2.new(p, 0, 1, -4)
-                        if p >= 1 then break end
-                        task.wait(0.03)
-                    end
-                    if holdToken == token and holding then beginRailDrag() end
-                end)
-            end)
-            UserInputService.InputEnded:Connect(function(input)
-                local it = input.UserInputType
-                if it ~= Enum.UserInputType.MouseButton1 and it ~= Enum.UserInputType.Touch then return end
-                holding = false
-                holdToken = nil
-                holdBar.Size = UDim2.new(0, 0, 1, -4)
-                if railDragging then endRailDrag() end
             end)
         end
 
         local btn = New("TextButton", {
             Size = UDim2.fromOffset(48, 48), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
-            AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), ZIndex = 6, Parent = tabList,
+            AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
-        local btnEntry = { obj = btn, h = 48, vSize = UDim2.fromOffset(48, 48), hSize = UDim2.fromOffset(36, 36) }
-        table.insert(railItems, btnEntry)
+        table.insert(railItems, { obj = btn, h = 48 })
         layoutRail()
         -- Animated ring that hugs the circular tab symbol
         local ring = New("UIStroke", {
@@ -1407,7 +1238,6 @@ function Library:CreateWindow(cfg)
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
         local iconLbl = Icon(icon or "", 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
-        btnEntry.icon = iconLbl
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
         end)
@@ -1495,9 +1325,7 @@ function Library:CreateWindow(cfg)
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
-            -- Solid (non-transparent) fill on the active tab so the circle reads
-            -- as a filled button instead of a see-through tint.
-            Tween(btn, .35, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
+            Tween(btn, .35, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
             btnScale.Scale = 0.88
             Tween(btnScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -1520,16 +1348,14 @@ function Library:CreateWindow(cfg)
             }, { Corner(13) })
 
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
-            -- Columns use scale widths so they stretch automatically when the tab
-            -- section docks to the top and the page area widens into the rail space.
-            local function column(xScale, xOff)
+            local function column(x)
                 return New("ScrollingFrame", {
-                    Size = UDim2.new(0.5, -4, 0, 377), Position = UDim2.new(xScale, xOff, 0, 0),
+                    Size = UDim2.fromOffset(COL_W, 377), Position = UDim2.fromOffset(x, 0),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
                     CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = page,
                 }, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
             end
-            Sub.Left, Sub.Right = column(0, 0), column(0.5, 4)
+            Sub.Left, Sub.Right = column(0), column(COL_W + 8)
             Sub.Button, Sub.Page = sb, page
             -- Vertical space consumed by full-width headers, so the two columns
             -- below them can be pushed down / shortened accordingly.
@@ -1617,7 +1443,7 @@ function Library:CreateWindow(cfg)
                 -- Sweep the highlight left-to-right and let it loop.
                 task.spawn(function()
                     local clock, speed = 0, opts.Speed or 3.2
-                    while screen.Parent and (not opts.IsAlive or opts.IsAlive()) do
+                    while screen.Parent do
                         clock += task.wait(0.03)
                         local accent = Theme.Accent
                         local headX = (clock / speed) % 1
@@ -1659,10 +1485,6 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Registered so the page's entrance can pop each panel in with a stagger.
-                local boxDrop = New("UIScale", { Scale = 1, Parent = box })
-                pageBoxes[page] = pageBoxes[page] or {}
-                table.insert(pageBoxes[page], boxDrop)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -2416,10 +2238,9 @@ function Library:CreateWindow(cfg)
                 local col = (side == "Right") and Sub.Right or Sub.Left
                 -- Groups never scroll: each panel is exactly as tall as the
                 -- content inside it, so panels stack tightly with no empty gaps.
-                -- The width is scale-based so panels stretch when the dock widens
-                -- the columns. (`height` is kept for call-site compatibility but ignored.)
+                -- (`height` is kept for call-site compatibility but ignored.)
                 local holder = New("Frame", {
-                    Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(COL_W, 0), BackgroundTransparency = 1,
                     AutomaticSize = Enum.AutomaticSize.Y,
                     LayoutOrder = #col:GetChildren(), Parent = col,
                 })
@@ -2434,22 +2255,20 @@ function Library:CreateWindow(cfg)
                 o = o or {}
                 local H = o.Height or 96
                 local holder = New("Frame", {
-                    Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(0, fullH),
+                    Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
                 })
                 fullH += H + 8
-                Sub.Left.Position  = UDim2.new(0, 0, 0, fullH)
-                Sub.Right.Position = UDim2.new(0.5, 4, 0, fullH)
+                Sub.Left.Position  = UDim2.fromOffset(0, fullH)
+                Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
                 local ch = math.max(0, 377 - fullH)
-                Sub.Left.Size  = UDim2.new(0.5, -4, 0, ch)
-                Sub.Right.Size = UDim2.new(0.5, -4, 0, ch)
+                Sub.Left.Size  = UDim2.fromOffset(COL_W, ch)
+                Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
 
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
                     BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), Stroke() })
-                pageBoxes[page] = pageBoxes[page] or {}
-                table.insert(pageBoxes[page], New("UIScale", { Scale = 1, Parent = box }))
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -2578,6 +2397,7 @@ function Library:CreateWindow(cfg)
 
                 -- Display name (bold/blocky) + @username + game-id bubble.
                 local textX = pad + avSize + 14
+                local pcLeft = CONTENT_W - pad - pcW
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
                 local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
@@ -2596,32 +2416,20 @@ function Library:CreateWindow(cfg)
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
                 -- Optional ECG "heartbeat" lifeline sitting between the identity
-                -- block and the player-count bubble. Rebuilt whenever the dock
-                -- changes the available width so it always spans the gap.
+                -- block and the player-count bubble.
                 if o.Lifeline then
+                    local lifeX = textX + textW + 14
+                    local lifeW = math.max(pcLeft - lifeX - 14, 80)
                     local lifeStroke = Stroke(Theme.Border, 0.7)
                     local lifeBubble = New("Frame", {
-                        Size = UDim2.fromOffset(0, avSize), Position = UDim2.fromOffset(0, pad),
+                        Size = UDim2.fromOffset(lifeW, avSize), Position = UDim2.fromOffset(lifeX, pad),
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
                     }, { Corner(14), lifeStroke })
                     local lifeScreen = New("Frame", {
                         Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
                         BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
                     })
-                    local lifeGen = 0
-                    local function relayoutLife()
-                        lifeGen += 1
-                        local myGen = lifeGen
-                        lifeScreen:ClearAllChildren()
-                        local lifeX = textX + textW + 14
-                        local lifeW = math.max((curContentW - pad - pcW) - lifeX - 14, 80)
-                        lifeBubble.Size = UDim2.fromOffset(lifeW, avSize)
-                        lifeBubble.Position = UDim2.fromOffset(lifeX, pad)
-                        buildLifeline(lifeScreen, lifeW - 16, avSize - 16,
-                            { Padding = 8, Margin = 8, Beats = 2.6, IsAlive = function() return lifeGen == myGen end })
-                    end
-                    relayoutLife()
-                    table.insert(headerRelayouts, relayoutLife)
+                    buildLifeline(lifeScreen, lifeW - 16, avSize - 16, { Padding = 8, Margin = 8, Beats = 2.6 })
                 end
 
                 local function refresh()

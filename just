@@ -680,7 +680,7 @@ function Library:CreateWindow(cfg)
     -- Metrics used when the tab section is docked to the top instead of the side.
     -- The strip sits in the gap the rail vacated: right of the (now wider) title
     -- bubble and left of the search box, so nothing overlaps.
-    local TOPBAR_X, TOPBAR_Y, TOPBAR_W, TOPBAR_H = 196, 11, 260, 44
+    local TOPBAR_X, TOPBAR_Y, TOPBAR_W, TOPBAR_H = 196, 11, 384, 44
     -- Content metrics for each dock (the side leaves room for the rail; the top
     -- reclaims that space so the panels widen leftward).
     local SIDE_CONTENT_X, SIDE_CONTENT_W = 80, WIDTH - 94
@@ -693,6 +693,9 @@ function Library:CreateWindow(cfg)
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
+        -- Active so presses on the rail are consumed here instead of falling
+        -- through to the header drag area (only the arrow may move the section).
+        Active = true,
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, ZIndex = 6, Parent = main,
     }, { Corner(28), tabBubbleStroke })
     -- Lets the rail pop/lift while it is being dragged to a new dock.
@@ -1144,6 +1147,12 @@ function Library:CreateWindow(cfg)
             Position = toTop and UDim2.fromOffset(TOPBAR_X, TOPBAR_Y) or UDim2.fromOffset(RAIL_X, 12),
             Size = toTop and UDim2.fromOffset(TOPBAR_W, TOPBAR_H) or UDim2.fromOffset(RAIL_W, RAIL_H),
         }, Enum.EasingStyle.Quint)
+        -- When the strip is parked on top it grows into the header row, so the
+        -- search bar tucks in shorter to make room (its right edge stays put).
+        Tween(searchFrame, 0.5, {
+            Position = UDim2.fromOffset(toTop and (WIDTH - 260) or (WIDTH - 404), 12),
+            Size = UDim2.fromOffset(toTop and 196 or 340, 42),
+        }, Enum.EasingStyle.Quint)
         tabLayout.FillDirection = toTop and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         if arrowGlyph then arrowGlyph.Rotation = arrowBaseRot + ((currentGroup == 2) and 180 or 0) end
         for _, it in ipairs(railItems) do
@@ -1219,7 +1228,7 @@ function Library:CreateWindow(cfg)
         moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
         moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
         UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if dragging and not railDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - dragStart
                 main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
             end
@@ -1327,7 +1336,9 @@ function Library:CreateWindow(cfg)
             arrowBtn = New("TextButton", {
                 Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
                 BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
-                LayoutOrder = nextOrder(), ZIndex = 6, Parent = tabList,
+                -- Pinned to the top of the rail (lowest order wins regardless of
+                -- the order tabs were registered in - Config is added last).
+                LayoutOrder = -1, ZIndex = 6, Parent = tabList,
             }, { Corner(10), Stroke() })
             arrowGlyph = New("Frame", {
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1484,7 +1495,9 @@ function Library:CreateWindow(cfg)
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
-            Tween(btn, .35, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
+            -- Solid (non-transparent) fill on the active tab so the circle reads
+            -- as a filled button instead of a see-through tint.
+            Tween(btn, .35, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
             btnScale.Scale = 0.88
             Tween(btnScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)

@@ -578,6 +578,27 @@ function Library:CreateWindow(cfg)
         end
     end
 
+    -- Violet-only background image (the anime-eyes photo). Hidden unless the
+    -- Violet theme is active. The image is loaded from a local file with the
+    -- executor's getcustomasset; if that is unavailable the frame stays empty.
+    local violetBg = New("Frame", {
+        Name = "ThemeBg", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+        ClipsDescendants = true, Visible = false, ZIndex = 0, Parent = menuBg,
+    }, { Corner(CORNER) })
+    do
+        local ok, asset = false, nil
+        if getcustomasset then
+            ok, asset = pcall(getcustomasset, [[C:\Users\bstur\Downloads\IMG-20261208-WA0012.jpg]])
+        end
+        if ok and type(asset) == "string" and #asset > 0 then
+            New("ImageLabel", {
+                Name = "Image", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                BorderSizePixel = 0, Image = asset, ImageTransparency = 0.2,
+                ScaleType = Enum.ScaleType.Crop, Parent = violetBg,
+            })
+        end
+    end
+
     -- Violet-only starfield: softly twinkling stars that fill the menu
     -- background. Hidden unless the Violet theme is active.
     local starField = New("Frame", {
@@ -667,8 +688,9 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- Only the Violet theme shows the twinkling starfield.
+        -- Only the Violet theme shows the twinkling starfield and the photo background.
         if starField then starField.Visible = (name == "Violet") end
+        if violetBg then violetBg.Visible = (name == "Violet") end
         -- The Cyberpunk theme uses the Sci-Fi font
         if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
     end

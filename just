@@ -456,128 +456,6 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- ===== Profile picture popup ==========================================
-    -- Tapping the avatar bubble in the identity header opens a card showing a
-    -- slowly orbiting 3D render of the local player's character.
-    local profileBackdrop, profileCard, profileViewport, profileCam
-    local profileFocus, profileDist
-    do
-        local backdrop = New("Frame", {
-            Name = "ProfilePopup", Size = UDim2.fromScale(1, 1),
-            BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
-            Visible = false, ZIndex = 90, Parent = gui,
-        })
-        profileBackdrop = backdrop
-
-        local card = New("CanvasGroup", {
-            Size = UDim2.fromOffset(250, 340), AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.WindowBg,
-            BackgroundTransparency = 0.04, GroupTransparency = 1, ZIndex = 91, Parent = backdrop,
-        }, { Corner(20), Stroke(Theme.Accent, 0.35) })
-        profileCard = card
-        local cardScale = New("UIScale", { Scale = 0.85, Parent = card })
-
-        Label({ Text = "PROFILE", Font = Theme.FontBold, TextSize = 18, TextColor3 = Theme.Text,
-            Size = UDim2.new(1, -60, 0, 20), Position = UDim2.fromOffset(14, 14),
-            TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 92, Parent = card })
-
-        local vpWrap = New("Frame", {
-            Size = UDim2.new(1, -28, 1, -76), Position = UDim2.fromOffset(14, 42),
-            BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.3,
-            ClipsDescendants = true, ZIndex = 92, Parent = card,
-        }, { Corner(14), Stroke() })
-        local vp = New("ViewportFrame", {
-            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 92, Parent = vpWrap,
-        })
-        vp.Ambient = Color3.fromRGB(190, 190, 200)
-        vp.LightColor = Color3.fromRGB(255, 255, 255)
-        vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
-        local cam = New("Camera", {})
-        cam.FieldOfView = 32
-        vp.CurrentCamera = cam
-        profileViewport, profileCam = vp, cam
-
-        local function closePopup()
-            Tween(backdrop, .22, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-            Tween(card, .22, { GroupTransparency = 1 }, Enum.EasingStyle.Quint)
-            Tween(cardScale, .22, { Scale = 0.85 }, Enum.EasingStyle.Quad)
-            task.delay(.24, function()
-                if card.GroupTransparency >= 0.99 then backdrop.Visible = false end
-            end)
-        end
-
-        local closeBtn = New("TextButton", {
-            Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -36, 0, 13),
-            BackgroundColor3 = Theme.Button, Text = "x", Font = Theme.FontBold, TextSize = 16,
-            TextColor3 = Theme.Text, AutoButtonColor = false, ZIndex = 93, Parent = card,
-        }, { Corner(100), Stroke(Theme.Accent, 0.5) })
-        closeBtn.MouseEnter:Connect(function() Tween(closeBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
-        closeBtn.MouseLeave:Connect(function() Tween(closeBtn, .15, { BackgroundColor3 = Theme.Button }) end)
-        closeBtn.MouseButton1Click:Connect(closePopup)
-
-        -- Click the dimmed backdrop (outside the card) to dismiss.
-        backdrop.InputBegan:Connect(function(input)
-            local it = input.UserInputType
-            if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
-                local inset = GuiService:GetGuiInset()
-                local p = Vector2.new(input.Position.X + inset.X, input.Position.Y + inset.Y)
-                local tl, sz = card.AbsolutePosition, card.AbsoluteSize
-                if p.X < tl.X or p.X > tl.X + sz.X or p.Y < tl.Y or p.Y > tl.Y + sz.Y then
-                    closePopup()
-                end
-            end
-        end)
-
-        -- One render loop drives the slow orbit while the popup is open.
-        task.spawn(function()
-            while gui.Parent do
-                if backdrop.Visible and profileCam and profileFocus and profileDist then
-                    local ang = os.clock() * 0.8
-                    local pos = profileFocus + Vector3.new(math.sin(ang) * profileDist, profileDist * 0.06, math.cos(ang) * profileDist)
-                    profileCam.CFrame = CFrame.lookAt(pos, profileFocus)
-                end
-                task.wait(0.03)
-            end
-        end)
-
-        -- Build (or rebuild) the 3D character render inside the viewport.
-        local function buildRender()
-            for _, c in ipairs(vp:GetChildren()) do
-                if c:IsA("Model") or c:IsA("WorldModel") then c:Destroy() end
-            end
-            profileFocus, profileDist = nil, nil
-            local model
-            pcall(function() model = Players:CreateHumanoidModelFromUserId(LocalPlayer.UserId) end)
-            if not model then
-                local char = LocalPlayer.Character
-                if char then pcall(function() model = char:Clone() end) end
-            end
-            if not model then return end
-            for _, d in ipairs(model:GetDescendants()) do
-                if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") then
-                    d:Destroy()
-                elseif d:IsA("BasePart") then
-                    d.Anchored = true
-                end
-            end
-            local world = New("WorldModel", {})
-            model.Parent = world
-            world.Parent = vp
-            local pivot = model:GetPivot()
-            local ext = model:GetExtentsSize()
-            profileFocus = pivot.Position + Vector3.new(0, ext.Y * 0.08, 0)
-            profileDist = math.max(ext.X, ext.Y, ext.Z) * 1.7 + 2
-        end
-
-        function Window:OpenProfile()
-            backdrop.Visible = true
-            Tween(backdrop, .25, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quad)
-            Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-            Tween(cardScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
-            task.spawn(buildRender)
-        end
-    end
-
     local CORNER = 30
     local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
         local clip = New("Frame", {
@@ -2183,6 +2061,255 @@ function Library:CreateWindow(cfg)
                     buildLifeline(screen, COL_W - 24, h, o)
                 end
 
+                -- 3D character preview with optional ESP overlays. Renders the
+                -- local player's *in-game* character (cloned from the live
+                -- Character model, so it matches whatever they are wearing /
+                -- holding right now) on a slow turntable. It can also project
+                -- the rig's joints into the viewport to draw a 2D box, corner
+                -- box and skeleton on top of the model.
+                function G:AddModelPreview(o)
+                    o = o or {}
+                    local r = row(o.Height or 300, o.Name)
+
+                    local screen = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.25, BorderSizePixel = 0,
+                        ClipsDescendants = true, Parent = r,
+                    }, { Corner(12), Stroke() })
+
+                    local vp = New("ViewportFrame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = screen,
+                    })
+                    vp.Ambient = Color3.fromRGB(190, 190, 200)
+                    vp.LightColor = Color3.fromRGB(255, 255, 255)
+                    vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
+                    local cam = New("Camera", {})
+                    cam.FieldOfView = 32
+                    vp.CurrentCamera = cam
+
+                    local overlay = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                        ClipsDescendants = true, ZIndex = 5, Parent = screen,
+                    })
+
+                    -- Overlay pools: created once, shown/hidden per frame.
+                    local boxRect = New("Frame", {
+                        BackgroundTransparency = 1, Visible = false, ZIndex = 5, Parent = overlay,
+                    }, { Stroke(Theme.Accent, 0.2) })
+                    local boxStroke = boxRect:FindFirstChildOfClass("UIStroke")
+                    if boxStroke then boxStroke.Thickness = 1.5 end
+
+                    local cornerFrames = {}
+                    for i = 1, 8 do
+                        cornerFrames[i] = New("Frame", {
+                            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0,
+                            Visible = false, ZIndex = 5, Parent = overlay,
+                        }, { Corner(100) })
+                    end
+
+                    local linePool = {}
+                    for i = 1, 24 do
+                        linePool[i] = New("Frame", {
+                            Size = UDim2.new(), AnchorPoint = Vector2.new(0.5, 0.5),
+                            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0,
+                            Visible = false, ZIndex = 5, Parent = overlay,
+                        }, { Corner(100) })
+                    end
+
+                    local esp = { box = false, corner = false, skeleton = false }
+                    local scale = o.Scale or 1
+                    local world, model, focus, dist
+
+                    local function build()
+                        if world then world:Destroy(); world = nil end
+                        model, focus, dist = nil, nil, nil
+                        local m
+                        local char = LocalPlayer.Character
+                        if char then
+                            local ok, c = pcall(function() return char:Clone() end)
+                            if ok then m = c end
+                        end
+                        if not m then
+                            local ok, c = pcall(function() return Players:CreateHumanoidModelFromUserId(LocalPlayer.UserId) end)
+                            if ok then m = c end
+                        end
+                        if not m then return end
+                        for _, d in ipairs(m:GetDescendants()) do
+                            if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") or d:IsA("Tool") then
+                                d:Destroy()
+                            elseif d:IsA("BasePart") then
+                                d.Anchored = true
+                            end
+                        end
+                        local w = New("WorldModel", {})
+                        m.Parent = w
+                        w.Parent = vp
+                        world, model = w, m
+                        local pivot = m:GetPivot()
+                        local ext = m:GetExtentsSize()
+                        focus = pivot.Position + Vector3.new(0, ext.Y * 0.06, 0)
+                        dist = math.max(ext.X, ext.Y, ext.Z) * 1.75 + 2
+                    end
+
+                    -- Manual perspective projection: turn a world point into
+                    -- pixel coords inside the viewport (the viewport camera's
+                    -- own ViewportSize is unreliable, so we derive the focal
+                    -- length from the overlay's measured size + the camera FOV).
+                    local function project(wp)
+                        local rel = cam.CFrame:PointToObjectSpace(wp)
+                        local depth = -rel.Z
+                        if depth <= 0.05 then return nil end
+                        local sz = overlay.AbsoluteSize
+                        if sz.X < 1 or sz.Y < 1 then return nil end
+                        local f = (sz.Y * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5))
+                        return Vector2.new(sz.X * 0.5 + rel.X * f / depth, sz.Y * 0.5 - rel.Y * f / depth)
+                    end
+
+                    local function drawLine(i, a, b)
+                        local ln = linePool[i]
+                        if not ln then return end
+                        if not a or not b then ln.Visible = false; return end
+                        local d = b - a
+                        ln.Visible = true
+                        ln.Size = UDim2.fromOffset(d.Magnitude, 1.5)
+                        ln.Position = UDim2.fromOffset((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5)
+                        ln.Rotation = math.deg(math.atan2(d.Y, d.X))
+                    end
+
+                    -- R15 + R6 connection list; a pair is drawn only when both
+                    -- parts exist, so the same table drives both rig types.
+                    local SKELETON = {
+                        { "Head", "UpperTorso" }, { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" },
+                        { "LeftLowerArm", "LeftHand" }, { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" },
+                        { "RightLowerArm", "RightHand" }, { "UpperTorso", "LowerTorso" }, { "LowerTorso", "LeftUpperLeg" },
+                        { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" }, { "LowerTorso", "RightUpperLeg" },
+                        { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+                        { "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
+                        { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+                    }
+                    local JOINT_NAMES = {
+                        "Head", "UpperTorso", "LowerTorso", "Torso",
+                        "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+                        "Left Arm", "Right Arm", "Left Leg", "Right Leg",
+                    }
+
+                    local function updateOverlay()
+                        local pts = {}
+                        if model then
+                            for _, nm in ipairs(JOINT_NAMES) do
+                                local p = model:FindFirstChild(nm)
+                                if p and p:IsA("BasePart") then pts[nm] = project(p.Position) end
+                            end
+                        end
+
+                        if (esp.box or esp.corner) and model then
+                            local bcf, bsize = model:GetBoundingBox()
+                            local hx, hy, hz = bsize.X * 0.5, bsize.Y * 0.5, bsize.Z * 0.5
+                            local minx, miny, maxx, maxy
+                            for _, sx in ipairs({ -1, 1 }) do
+                                for _, sy in ipairs({ -1, 1 }) do
+                                    for _, sz in ipairs({ -1, 1 }) do
+                                        local sp = project((bcf * CFrame.new(sx * hx, sy * hy, sz * hz)).Position)
+                                        if sp then
+                                            minx = (minx and math.min(minx, sp.X)) or sp.X
+                                            miny = (miny and math.min(miny, sp.Y)) or sp.Y
+                                            maxx = (maxx and math.max(maxx, sp.X)) or sp.X
+                                            maxy = (maxy and math.max(maxy, sp.Y)) or sp.Y
+                                        end
+                                    end
+                                end
+                            end
+                            if minx then
+                                local bw, bh = maxx - minx, maxy - miny
+                                if esp.box then
+                                    boxRect.Visible = true
+                                    boxRect.Position = UDim2.fromOffset(minx, miny)
+                                    boxRect.Size = UDim2.fromOffset(bw, bh)
+                                else
+                                    boxRect.Visible = false
+                                end
+                                if esp.corner then
+                                    local len = math.min(bw, bh) * 0.22
+                                    local th = 2
+                                    local specs = {
+                                        { minx, miny, 1, 1 }, { maxx, miny, -1, 1 },
+                                        { minx, maxy, 1, -1 }, { maxx, maxy, -1, -1 },
+                                    }
+                                    local idx = 0
+                                    for _, s in ipairs(specs) do
+                                        local ox, oy, dx, dy = s[1], s[2], s[3], s[4]
+                                        idx += 1
+                                        local hArm = cornerFrames[idx]
+                                        hArm.Visible = true
+                                        hArm.Size = UDim2.fromOffset(len, th)
+                                        hArm.Position = UDim2.fromOffset(dx < 0 and (ox - len) or ox, oy)
+                                        idx += 1
+                                        local vArm = cornerFrames[idx]
+                                        vArm.Visible = true
+                                        vArm.Size = UDim2.fromOffset(th, len)
+                                        vArm.Position = UDim2.fromOffset(dx < 0 and (ox - th) or ox, dy < 0 and (oy - len) or oy)
+                                    end
+                                else
+                                    for _, c in ipairs(cornerFrames) do c.Visible = false end
+                                end
+                            else
+                                boxRect.Visible = false
+                                for _, c in ipairs(cornerFrames) do c.Visible = false end
+                            end
+                        else
+                            boxRect.Visible = false
+                            for _, c in ipairs(cornerFrames) do c.Visible = false end
+                        end
+
+                        local li = 0
+                        if esp.skeleton then
+                            for _, pair in ipairs(SKELETON) do
+                                li += 1
+                                drawLine(li, pts[pair[1]], pts[pair[2]])
+                            end
+                        end
+                        for i = li + 1, #linePool do linePool[i].Visible = false end
+                    end
+
+                    -- Single loop drives both the turntable and the projection.
+                    -- The "size" slider zooms via the camera distance so it
+                    -- works on any rig (R6 included), not just R15.
+                    task.spawn(function()
+                        while screen.Parent do
+                            if focus and dist then
+                                local d = dist / math.max(scale, 0.05)
+                                local ang = os.clock() * 0.6
+                                cam.CFrame = CFrame.lookAt(
+                                    focus + Vector3.new(math.sin(ang) * d, d * 0.05, math.cos(ang) * d), focus)
+                            end
+                            updateOverlay()
+                            task.wait(0.03)
+                        end
+                    end)
+
+                    build()
+                    pcall(function()
+                        LocalPlayer.CharacterAdded:Connect(function()
+                            task.delay(0.6, function() if screen.Parent then build() end end)
+                        end)
+                    end)
+
+                    local obj = {}
+                    function obj:SetScale(v)
+                        scale = tonumber(v) or 1
+                    end
+                    function obj:SetESP(t)
+                        t = t or {}
+                        if t.box ~= nil then esp.box = t.box end
+                        if t.corner ~= nil then esp.corner = t.corner end
+                        if t.skeleton ~= nil then esp.skeleton = t.skeleton end
+                    end
+                    function obj:Rebuild() build() end
+                    obj.Frame, obj.Viewport = screen, vp
+                    return obj
+                end
+
                 -- Vertical slider primitive (value box on top, track in the middle,
                 -- caption underneath). Positioned by the caller so several can sit
                 -- side by side inside one horizontal list.
@@ -2422,7 +2549,8 @@ function Library:CreateWindow(cfg)
                 }, { Corner(100) })
 
                 -- Tapping the picture fires an expanding shockwave ring around the
-                -- bubble, then opens the 3D profile popup.
+                -- bubble (a cosmetic pulse; the character preview lives in the
+                -- main menu's "Model" section).
                 local function shockwave()
                     local wave = New("Frame", {
                         Size = UDim2.fromOffset(avSize, avSize), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -2444,7 +2572,6 @@ function Library:CreateWindow(cfg)
                     local it = input.UserInputType
                     if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
                         shockwave()
-                        if Window.OpenProfile then Window:OpenProfile() end
                     end
                 end)
 

@@ -600,32 +600,9 @@ function Library:CreateWindow(cfg)
         task.spawn(function()
             local clock = 0
             while starField.Parent do
-                clock += task.wait(0.05)
+                clock += task.wait(0.1)
                 if starField.Visible then
                     for _, st in ipairs(stars) do
-                        local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
-                        st.obj.BackgroundTransparency = 0.85 - tw * 0.7
-                    end
-                end
-            end
-        end)
-    end
-
-    -- Menu ("group box") starfield: every group box gets a handful of softly
-    -- twinkling stars, matching the window background starfield above. All boxes
-    -- share one registry and one twinkle loop so only a single per-frame task is
-    -- ever running no matter how many groups exist.
-    local menuStars = {}
-    local menuStarLoopStarted = false
-    local function startMenuStarLoop()
-        if menuStarLoopStarted then return end
-        menuStarLoopStarted = true
-        task.spawn(function()
-            local clock = 0
-            while true do
-                clock += task.wait(0.05)
-                for _, st in ipairs(menuStars) do
-                    if st.obj.Parent then
                         local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
                         st.obj.BackgroundTransparency = 0.85 - tw * 0.7
                     end
@@ -661,6 +638,10 @@ function Library:CreateWindow(cfg)
     function Window:SetTheme(name)
         local t = Themes[name]
         if not t then return end
+        -- Nothing to do if the palette is already active: the expensive part of
+        -- this function is recolouring every GUI descendant, so re-selecting the
+        -- current theme (e.g. a config restoring it) is skipped entirely.
+        if name == currentTheme then return end
         currentTheme = name
         -- Remap EVERY known palette colour (from all themes, crimson included) onto the
         -- target palette, not just the colours in the currently-active Theme. Building
@@ -1522,10 +1503,12 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Twinkling stars inside the panel, matching the window background
+                -- Static stars inside the panel, matching the window background
                 -- starfield. Regular GuiObjects (unlike the gradient) so they render
                 -- above the box fill but below the content rows (which are added
-                -- to the higher-creation-order `list` afterwards).
+                -- to the higher-creation-order `list` afterwards). They do not
+                -- twinkle: animating hundreds of frames every tick was a steady
+                -- per-frame cost, so the stars are drawn once and left static.
                 do
                     local starHolder = New("Frame", {
                         Name = "Stars", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
@@ -1533,16 +1516,14 @@ function Library:CreateWindow(cfg)
                     }, { Corner(14) })
                     for _ = 1, 14 do
                         local size = math.random(1, 3)
-                        local s = New("Frame", {
+                        New("Frame", {
                             Size = UDim2.fromOffset(size, size),
                             Position = UDim2.fromScale(math.random(), math.random()),
                             BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                             BackgroundTransparency = math.random(20, 70) / 100,
                             BorderSizePixel = 0, Parent = starHolder,
                         }, { Corner(100) })
-                        table.insert(menuStars, { obj = s, phase = math.random() * math.pi * 2, speed = 0.6 + math.random() * 1.4 })
                     end
-                    startMenuStarLoop()
                 end
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.

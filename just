@@ -1058,35 +1058,11 @@ function Library:CreateWindow(cfg)
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
     local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
-    -- UIScale lives on the inner page content. Scaling happens about the page's
-    -- top-left; we slide the content by the matching amount so a chosen "origin"
-    -- point stays put, which makes the page read as growing straight out of the
-    -- exact tab / section button that was tapped.
-    local pageScale = New("UIScale", { Scale = 1, Parent = fade })
 
-    -- Where a page should appear to emerge from, in fade-local pixels, taken
-    -- from a tapped button's on-screen centre (falls back to the page corner).
-    local function pageOrigin(guiObj)
-        if not guiObj then return Vector2.new(0, 0) end
-        local ap, sz = guiObj.AbsolutePosition, guiObj.AbsoluteSize
-        local base = pageHolder.AbsolutePosition
-        if (ap.X <= 0 and ap.Y <= 0) or (base.X <= 0 and base.Y <= 0) then return Vector2.new(0, 0) end
-        local s = uiScale.Scale
-        if s <= 0 then s = 1 end
-        return Vector2.new((ap.X + sz.X * 0.5 - base.X) / s, (ap.Y + sz.Y * 0.5 - base.Y) / s)
-    end
-
-    local P_START = 0.5
-    local function animatePage(origin)
-        origin = origin or Vector2.new(0, 0)
+    -- Plain cross-fade whenever a tab / subtab page is shown.
+    local function animatePage()
         fade.GroupTransparency = 1
-        pageScale.Scale = P_START
-        -- Start shifted so `origin` stays fixed; both tweens share the same
-        -- easing, which keeps the scale anchored exactly on that point.
-        fade.Position = UDim2.fromOffset(origin.X * (1 - P_START), origin.Y * (1 - P_START))
-        Tween(fade, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(pageScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-        Tween(fade, 0.5, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        Tween(fade, 0.35, { GroupTransparency = 0 }, Enum.EasingStyle.Quart)
     end
     Window.Animate = animatePage
 
@@ -1358,7 +1334,7 @@ function Library:CreateWindow(cfg)
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
             layoutSubs()
             if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
-            animatePage(pageOrigin(btn))
+            animatePage()
             runSearch()
         end
         btn.MouseButton1Click:Connect(function() Tab:Select() end)
@@ -1396,7 +1372,7 @@ function Library:CreateWindow(cfg)
                 Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
                 sb.TextColor3 = Theme.Text
                 movePill()
-                animatePage(pageOrigin(sb))
+                animatePage()
                 runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
@@ -2260,14 +2236,14 @@ function Library:CreateWindow(cfg)
             -- Standard column group.
             function Sub:AddGroup(gname, gicon, side, height)
                 local col = (side == "Right") and Sub.Right or Sub.Left
-                -- Groups no longer scroll: each panel grows to fit everything
-                -- inside it, so the passed height is only a *minimum* (0 / nil
-                -- means "exactly as tall as the content").
+                -- Groups never scroll: each panel is exactly as tall as the
+                -- content inside it, so panels stack tightly with no empty gaps.
+                -- (`height` is kept for call-site compatibility but ignored.)
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(COL_W, 0), BackgroundTransparency = 1,
                     AutomaticSize = Enum.AutomaticSize.Y,
                     LayoutOrder = #col:GetChildren(), Parent = col,
-                }, { New("UISizeConstraint", { MinSize = Vector2.new(0, height or 0) }) })
+                })
                 return buildGroup(holder, gname, gicon, COL_W)
             end
 
@@ -2342,6 +2318,39 @@ function Library:CreateWindow(cfg)
                     task.delay(0.65, function() if wave then wave:Destroy() end end)
                 end
 
+                -- Crown that only shows while the picture is spinning.
+                local avCrown = New("ImageLabel", {
+                    Size = UDim2.fromOffset(avSize * 0.6, avSize * 0.6), AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromOffset(pad + avSize * 0.5, pad + avSize * 0.5), ScaleType = Enum.ScaleType.Fit,
+                    BackgroundTransparency = 1, Image = Icons.crown, ImageColor3 = Theme.Accent,
+                    ImageTransparency = 1, ZIndex = 6, Parent = box,
+                })
+
+                -- Tap the picture: pop the crown in and spin the bubble (picture
+                -- + ring) for a full 3 seconds, then settle back upright.
+                local spinning = false
+                local function spinAvatar()
+                    if spinning then return end
+                    spinning = true
+                    avCrown.Size = UDim2.fromOffset(avSize * 0.4, avSize * 0.4)
+                    Tween(avCrown, 0.22, { ImageTransparency = 0, Size = UDim2.fromOffset(avSize * 0.6, avSize * 0.6) },
+                        Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+                    task.spawn(function()
+                        local start, last, speed = os.clock(), os.clock(), 900
+                        while avBubble.Parent and (os.clock() - start) < 3 do
+                            local now = os.clock()
+                            avBubble.Rotation = (avBubble.Rotation + speed * (now - last)) % 360
+                            last = now
+                            task.wait()
+                        end
+                        -- land on the nearest full turn so the picture settles upright
+                        Tween(avBubble, 0.25, { Rotation = (avBubble.Rotation > 180) and 360 or 0 }, Enum.EasingStyle.Quint)
+                        Tween(avCrown, 0.25, { ImageTransparency = 1 }, Enum.EasingStyle.Quint)
+                        task.delay(0.28, function() avBubble.Rotation = 0 end)
+                        spinning = false
+                    end)
+                end
+
                 local avClick = New("TextButton", {
                     Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "",
                     AutoButtonColor = false, ZIndex = 5, Parent = avBubble,
@@ -2350,6 +2359,7 @@ function Library:CreateWindow(cfg)
                     local it = input.UserInputType
                     if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
                         shockwave()
+                        spinAvatar()
                     end
                 end)
 

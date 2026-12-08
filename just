@@ -456,6 +456,128 @@ function Library:CreateWindow(cfg)
         end
     end)
 
+    -- ===== Profile picture popup ==========================================
+    -- Tapping the avatar bubble in the identity header opens a card showing a
+    -- slowly orbiting 3D render of the local player's character.
+    local profileBackdrop, profileCard, profileViewport, profileCam
+    local profileFocus, profileDist
+    do
+        local backdrop = New("Frame", {
+            Name = "ProfilePopup", Size = UDim2.fromScale(1, 1),
+            BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
+            Visible = false, ZIndex = 90, Parent = gui,
+        })
+        profileBackdrop = backdrop
+
+        local card = New("CanvasGroup", {
+            Size = UDim2.fromOffset(250, 340), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.WindowBg,
+            BackgroundTransparency = 0.04, GroupTransparency = 1, ZIndex = 91, Parent = backdrop,
+        }, { Corner(20), Stroke(Theme.Accent, 0.35) })
+        profileCard = card
+        local cardScale = New("UIScale", { Scale = 0.85, Parent = card })
+
+        Label({ Text = "PROFILE", Font = Theme.FontBold, TextSize = 18, TextColor3 = Theme.Text,
+            Size = UDim2.new(1, -60, 0, 20), Position = UDim2.fromOffset(14, 14),
+            TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 92, Parent = card })
+
+        local vpWrap = New("Frame", {
+            Size = UDim2.new(1, -28, 1, -76), Position = UDim2.fromOffset(14, 42),
+            BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.3,
+            ClipsDescendants = true, ZIndex = 92, Parent = card,
+        }, { Corner(14), Stroke() })
+        local vp = New("ViewportFrame", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 92, Parent = vpWrap,
+        })
+        vp.Ambient = Color3.fromRGB(190, 190, 200)
+        vp.LightColor = Color3.fromRGB(255, 255, 255)
+        vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
+        local cam = New("Camera", {})
+        cam.FieldOfView = 32
+        vp.CurrentCamera = cam
+        profileViewport, profileCam = vp, cam
+
+        local function closePopup()
+            Tween(backdrop, .22, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+            Tween(card, .22, { GroupTransparency = 1 }, Enum.EasingStyle.Quint)
+            Tween(cardScale, .22, { Scale = 0.85 }, Enum.EasingStyle.Quad)
+            task.delay(.24, function()
+                if card.GroupTransparency >= 0.99 then backdrop.Visible = false end
+            end)
+        end
+
+        local closeBtn = New("TextButton", {
+            Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -36, 0, 13),
+            BackgroundColor3 = Theme.Button, Text = "x", Font = Theme.FontBold, TextSize = 16,
+            TextColor3 = Theme.Text, AutoButtonColor = false, ZIndex = 93, Parent = card,
+        }, { Corner(100), Stroke(Theme.Accent, 0.5) })
+        closeBtn.MouseEnter:Connect(function() Tween(closeBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
+        closeBtn.MouseLeave:Connect(function() Tween(closeBtn, .15, { BackgroundColor3 = Theme.Button }) end)
+        closeBtn.MouseButton1Click:Connect(closePopup)
+
+        -- Click the dimmed backdrop (outside the card) to dismiss.
+        backdrop.InputBegan:Connect(function(input)
+            local it = input.UserInputType
+            if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
+                local inset = GuiService:GetGuiInset()
+                local p = Vector2.new(input.Position.X + inset.X, input.Position.Y + inset.Y)
+                local tl, sz = card.AbsolutePosition, card.AbsoluteSize
+                if p.X < tl.X or p.X > tl.X + sz.X or p.Y < tl.Y or p.Y > tl.Y + sz.Y then
+                    closePopup()
+                end
+            end
+        end)
+
+        -- One render loop drives the slow orbit while the popup is open.
+        task.spawn(function()
+            while gui.Parent do
+                if backdrop.Visible and profileCam and profileFocus and profileDist then
+                    local ang = os.clock() * 0.8
+                    local pos = profileFocus + Vector3.new(math.sin(ang) * profileDist, profileDist * 0.06, math.cos(ang) * profileDist)
+                    profileCam.CFrame = CFrame.lookAt(pos, profileFocus)
+                end
+                task.wait(0.03)
+            end
+        end)
+
+        -- Build (or rebuild) the 3D character render inside the viewport.
+        local function buildRender()
+            for _, c in ipairs(vp:GetChildren()) do
+                if c:IsA("Model") or c:IsA("WorldModel") then c:Destroy() end
+            end
+            profileFocus, profileDist = nil, nil
+            local model
+            pcall(function() model = Players:CreateHumanoidModelFromUserId(LocalPlayer.UserId) end)
+            if not model then
+                local char = LocalPlayer.Character
+                if char then pcall(function() model = char:Clone() end) end
+            end
+            if not model then return end
+            for _, d in ipairs(model:GetDescendants()) do
+                if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") then
+                    d:Destroy()
+                elseif d:IsA("BasePart") then
+                    d.Anchored = true
+                end
+            end
+            local world = New("WorldModel", {})
+            model.Parent = world
+            world.Parent = vp
+            local pivot = model:GetPivot()
+            local ext = model:GetExtentsSize()
+            profileFocus = pivot.Position + Vector3.new(0, ext.Y * 0.08, 0)
+            profileDist = math.max(ext.X, ext.Y, ext.Z) * 1.7 + 2
+        end
+
+        function Window:OpenProfile()
+            backdrop.Visible = true
+            Tween(backdrop, .25, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quad)
+            Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+            Tween(cardScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
+            task.spawn(buildRender)
+        end
+    end
+
     local CORNER = 30
     local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
         local clip = New("Frame", {
@@ -2298,6 +2420,34 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                     BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
                 }, { Corner(100) })
+
+                -- Tapping the picture fires an expanding shockwave ring around the
+                -- bubble, then opens the 3D profile popup.
+                local function shockwave()
+                    local wave = New("Frame", {
+                        Size = UDim2.fromOffset(avSize, avSize), AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromOffset(pad + avSize * 0.5, pad + avSize * 0.5),
+                        BackgroundTransparency = 1, ZIndex = 0, Parent = box,
+                    }, { Corner(100), Stroke(Theme.Accent, 0.2) })
+                    local waveStroke = wave:FindFirstChildOfClass("UIStroke")
+                    if waveStroke then waveStroke.Thickness = 2 end
+                    Tween(wave, 0.6, { Size = UDim2.fromOffset(avSize * 2.1, avSize * 2.1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                    if waveStroke then Tween(waveStroke, 0.6, { Transparency = 1, Thickness = 4 }, Enum.EasingStyle.Quad) end
+                    task.delay(0.65, function() if wave then wave:Destroy() end end)
+                end
+
+                local avClick = New("TextButton", {
+                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "",
+                    AutoButtonColor = false, ZIndex = 5, Parent = avBubble,
+                })
+                avClick.InputBegan:Connect(function(input)
+                    local it = input.UserInputType
+                    if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
+                        shockwave()
+                        if Window.OpenProfile then Window:OpenProfile() end
+                    end
+                end)
+
                 task.spawn(function()
                     local rot, clock = 0, 0
                     while avBubble.Parent do

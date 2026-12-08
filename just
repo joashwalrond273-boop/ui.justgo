@@ -1503,28 +1503,6 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Static stars inside the panel, matching the window background
-                -- starfield. Regular GuiObjects (unlike the gradient) so they render
-                -- above the box fill but below the content rows (which are added
-                -- to the higher-creation-order `list` afterwards). They do not
-                -- twinkle: animating hundreds of frames every tick was a steady
-                -- per-frame cost, so the stars are drawn once and left static.
-                do
-                    local starHolder = New("Frame", {
-                        Name = "Stars", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-                        ClipsDescendants = true, Parent = box,
-                    }, { Corner(14) })
-                    for _ = 1, 14 do
-                        local size = math.random(1, 3)
-                        New("Frame", {
-                            Size = UDim2.fromOffset(size, size),
-                            Position = UDim2.fromScale(math.random(), math.random()),
-                            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                            BackgroundTransparency = math.random(20, 70) / 100,
-                            BorderSizePixel = 0, Parent = starHolder,
-                        }, { Corner(100) })
-                    end
-                end
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -1805,7 +1783,8 @@ function Library:CreateWindow(cfg)
                     local pv = Label({ Text = selText(), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
                         Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
                     local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
-                        Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -17, 0, 0), Parent = box })
+                        Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -10, 0, 10),
+                        AnchorPoint = Vector2.new(0.5, 0.5), Parent = box })
 
                     local popup = New("ScrollingFrame", {
                         Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
@@ -1813,6 +1792,9 @@ function Library:CreateWindow(cfg)
                         ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
                     }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
+                    -- GroupTransparency fades the whole list (background + rows) in one
+                    -- property, but it is not on every client build, so detect it once.
+                    local canFade = pcall(function() popup.GroupTransparency = popup.GroupTransparency end)
                     local obj, open, posConn = {}, false, nil
                     local function isSel(it)
                         if multi then return sel[it] == true end
@@ -1850,7 +1832,14 @@ function Library:CreateWindow(cfg)
                     function obj:Close()
                         open = false
                         if posConn then posConn:Disconnect(); posConn = nil end
-                        Tween(popup, .15, { Size = UDim2.fromOffset(popup.AbsoluteSize.X, 0) }).Completed:Connect(function() if not open then popup.Visible = false end end)
+                        if canFade then Tween(popup, .15, { GroupTransparency = 1 }) end
+                        Tween(arrow, .18, { Rotation = 0 })
+                        Tween(popup, .15, { Size = UDim2.fromOffset(popup.AbsoluteSize.X, 0) }).Completed:Connect(function()
+                            if not open then
+                                popup.Visible = false
+                                if canFade then popup.GroupTransparency = 0 end
+                            end
+                        end)
                     end
                     function obj:Open()
                         open = true
@@ -1876,6 +1865,12 @@ function Library:CreateWindow(cfg)
                         end
                         place()
                         popup.Visible = true
+                        -- Fade the list in while it unfolds, and spin the arrow.
+                        if canFade then
+                            popup.GroupTransparency = 1
+                            Tween(popup, .2, { GroupTransparency = 0 })
+                        end
+                        Tween(arrow, .2, { Rotation = 180 })
                         Tween(popup, .2, { Size = UDim2.fromOffset(box.AbsoluteSize.X, math.min(#items, 8) * rowH) })
                         -- Keep the list pinned to the control's bottom edge for as long as
                         -- it is open (menu DPI scale, scrolling and dragging all move the

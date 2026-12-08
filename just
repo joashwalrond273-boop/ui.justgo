@@ -578,27 +578,6 @@ function Library:CreateWindow(cfg)
         end
     end
 
-    -- Violet-only background image (the anime-eyes photo). Hidden unless the
-    -- Violet theme is active. The image is loaded from a local file with the
-    -- executor's getcustomasset; if that is unavailable the frame stays empty.
-    local violetBg = New("Frame", {
-        Name = "ThemeBg", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        ClipsDescendants = true, Visible = false, ZIndex = 0, Parent = menuBg,
-    }, { Corner(CORNER) })
-    do
-        local ok, asset = false, nil
-        if getcustomasset then
-            ok, asset = pcall(getcustomasset, [[C:\Users\bstur\Downloads\IMG-20261208-WA0012.jpg]])
-        end
-        if ok and type(asset) == "string" and #asset > 0 then
-            New("ImageLabel", {
-                Name = "Image", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-                BorderSizePixel = 0, Image = asset, ImageTransparency = 0.2,
-                ScaleType = Enum.ScaleType.Crop, Parent = violetBg,
-            })
-        end
-    end
-
     -- Violet-only starfield: softly twinkling stars that fill the menu
     -- background. Hidden unless the Violet theme is active.
     local starField = New("Frame", {
@@ -624,6 +603,29 @@ function Library:CreateWindow(cfg)
                 clock += task.wait(0.05)
                 if starField.Visible then
                     for _, st in ipairs(stars) do
+                        local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
+                        st.obj.BackgroundTransparency = 0.85 - tw * 0.7
+                    end
+                end
+            end
+        end)
+    end
+
+    -- Menu ("group box") starfield: every group box gets a handful of softly
+    -- twinkling stars, matching the window background starfield above. All boxes
+    -- share one registry and one twinkle loop so only a single per-frame task is
+    -- ever running no matter how many groups exist.
+    local menuStars = {}
+    local menuStarLoopStarted = false
+    local function startMenuStarLoop()
+        if menuStarLoopStarted then return end
+        menuStarLoopStarted = true
+        task.spawn(function()
+            local clock = 0
+            while true do
+                clock += task.wait(0.05)
+                for _, st in ipairs(menuStars) do
+                    if st.obj.Parent then
                         local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
                         st.obj.BackgroundTransparency = 0.85 - tw * 0.7
                     end
@@ -688,9 +690,8 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- Only the Violet theme shows the twinkling starfield and the photo background.
+        -- Only the Violet theme shows the twinkling background starfield.
         if starField then starField.Visible = (name == "Violet") end
-        if violetBg then violetBg.Visible = (name == "Violet") end
         -- The Cyberpunk theme uses the Sci-Fi font
         if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
@@ -1521,6 +1522,28 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                -- Twinkling stars inside the panel, matching the window background
+                -- starfield. Regular GuiObjects (unlike the gradient) so they render
+                -- above the box fill but below the content rows (which are added
+                -- to the higher-creation-order `list` afterwards).
+                do
+                    local starHolder = New("Frame", {
+                        Name = "Stars", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                        ClipsDescendants = true, Parent = box,
+                    }, { Corner(14) })
+                    for _ = 1, 14 do
+                        local size = math.random(1, 3)
+                        local s = New("Frame", {
+                            Size = UDim2.fromOffset(size, size),
+                            Position = UDim2.fromScale(math.random(), math.random()),
+                            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                            BackgroundTransparency = math.random(20, 70) / 100,
+                            BorderSizePixel = 0, Parent = starHolder,
+                        }, { Corner(100) })
+                        table.insert(menuStars, { obj = s, phase = math.random() * math.pi * 2, speed = 0.6 + math.random() * 1.4 })
+                    end
+                    startMenuStarLoop()
+                end
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {

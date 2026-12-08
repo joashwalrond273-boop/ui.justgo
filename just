@@ -1325,10 +1325,24 @@ function Library:CreateWindow(cfg)
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
-            Tween(btn, .35, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
+            -- Tap feedback: the button flashes bright, a shock-wave ring ripples
+            -- out of it, the border flares, and the icon pops as the tab takes over.
+            btn.BackgroundTransparency = 0.05
+            Tween(btn, .45, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
+            ring.Transparency = 0
+            Tween(ring, .5, { Transparency = 0.85 }, Enum.EasingStyle.Quint)
+            local wave = New("Frame", {
+                Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
+                ZIndex = 0, Parent = btn,
+            }, { Corner(100), Stroke(Theme.Accent, 0.15) })
+            local waveStroke = wave:FindFirstChildOfClass("UIStroke")
+            Tween(wave, .55, { Size = UDim2.fromOffset(132, 132) }, Enum.EasingStyle.Quint)
+            if waveStroke then Tween(waveStroke, .55, { Transparency = 1, Thickness = 3 }, Enum.EasingStyle.Quint) end
+            task.delay(.6, function() if wave.Parent then wave:Destroy() end end)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            btnScale.Scale = 0.88
-            Tween(btnScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
+            btnScale.Scale = 0.82
+            Tween(btnScale, .5, { Scale = 1 }, Enum.EasingStyle.Back)
             tabTitle.TextTransparency = 1
             tabTitle.Text = Tab.Name
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
@@ -1922,16 +1936,52 @@ function Library:CreateWindow(cfg)
                     local r = row(25, o.Name)
                     local b = New("TextButton", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
-                        Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(10), Stroke() })
+                        Text = "", ClipsDescendants = true, Parent = r,
+                    }, { Corner(10) })
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
+                    -- Accent border that lights up (and thickens) while hovered.
+                    local bStroke = Stroke(Theme.Accent, 0.85)
+                    bStroke.Parent = b
+                    -- Soft highlight band that sweeps across the button on hover / press.
+                    local shine = New("Frame", {
+                        Size = UDim2.new(0.4, 0, 1, 0), Position = UDim2.new(-0.5, 0, 0, 0),
+                        BackgroundColor3 = Theme.Text, BorderSizePixel = 0, ZIndex = 1, Parent = b,
+                    })
+                    New("UIGradient", {
+                        Rotation = 12,
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0.0, 1),
+                            NumberSequenceKeypoint.new(0.5, 0.4),
+                            NumberSequenceKeypoint.new(1.0, 1),
+                        }),
+                        Parent = shine,
+                    })
+                    -- Text sits above the shine so the sweep never hides the label.
+                    local txt = New("TextLabel", {
+                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = o.Name,
+                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+                        ZIndex = 2, Parent = b,
+                    })
+                    local sweep = 0
+                    local function playShine()
+                        sweep += 1
+                        local my = sweep
+                        shine.Position = UDim2.new(-0.5, 0, 0, 0)
+                        Tween(shine, .55, { Position = UDim2.new(1.1, 0, 0, 0) }, Enum.EasingStyle.Quart)
+                        task.delay(.65, function()
+                            if sweep == my then shine.Position = UDim2.new(-0.5, 0, 0, 0) end
+                        end)
+                    end
                     b.MouseEnter:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text
-                        Tween(bScale, .25, { Scale = 1.02 }, Enum.EasingStyle.Back)
+                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); txt.TextColor3 = Theme.Text
+                        Tween(bScale, .25, { Scale = 1.03 }, Enum.EasingStyle.Back)
+                        Tween(bStroke, .2, { Transparency = 0.25, Thickness = 1.5 }, Enum.EasingStyle.Quint)
+                        playShine()
                     end)
                     b.MouseLeave:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled
+                        Tween(b, .15, { BackgroundColor3 = Theme.Button }); txt.TextColor3 = Theme.TextDisabled
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
+                        Tween(bStroke, .25, { Transparency = 0.85, Thickness = 1 }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseButton1Down:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
@@ -1939,7 +1989,8 @@ function Library:CreateWindow(cfg)
                     end)
                     b.MouseButton1Up:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
-                        Tween(bScale, .4, { Scale = 1.02 }, Enum.EasingStyle.Back)
+                        Tween(bScale, .4, { Scale = 1.03 }, Enum.EasingStyle.Back)
+                        playShine()
                     end)
                     b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)
                     return b
@@ -2057,7 +2108,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
                         BackgroundTransparency = 0.25, BorderSizePixel = 0,
                         ClipsDescendants = true, Parent = r,
-                    }, { Corner(12), Stroke() })
+                    }, { Corner(12), Stroke(Theme.Accent, 0.35) })
                     buildLifeline(screen, COL_W - 24, h, o)
                 end
 
@@ -2420,7 +2471,7 @@ function Library:CreateWindow(cfg)
                 if o.Lifeline then
                     local lifeX = textX + textW + 14
                     local lifeW = math.max(pcLeft - lifeX - 14, 80)
-                    local lifeStroke = Stroke(Theme.Border, 0.7)
+                    local lifeStroke = Stroke(Theme.Accent, 0.35)
                     local lifeBubble = New("Frame", {
                         Size = UDim2.fromOffset(lifeW, avSize), Position = UDim2.fromOffset(lifeX, pad),
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,

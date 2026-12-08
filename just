@@ -1058,17 +1058,35 @@ function Library:CreateWindow(cfg)
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
     local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
-    -- Scales from the page's top-left corner (nearest the rail tab) so switching
-    -- tabs reads as the page growing out of the tab that was tapped.
-    local pageScale = New("UIScale", { Scale = 1, Parent = pageHolder })
+    -- UIScale lives on the inner page content. Scaling happens about the page's
+    -- top-left; we slide the content by the matching amount so a chosen "origin"
+    -- point stays put, which makes the page read as growing straight out of the
+    -- exact tab / section button that was tapped.
+    local pageScale = New("UIScale", { Scale = 1, Parent = fade })
 
-    local function animatePage()
+    -- Where a page should appear to emerge from, in fade-local pixels, taken
+    -- from a tapped button's on-screen centre (falls back to the page corner).
+    local function pageOrigin(guiObj)
+        if not guiObj then return Vector2.new(0, 0) end
+        local ap, sz = guiObj.AbsolutePosition, guiObj.AbsoluteSize
+        local base = pageHolder.AbsolutePosition
+        if (ap.X <= 0 and ap.Y <= 0) or (base.X <= 0 and base.Y <= 0) then return Vector2.new(0, 0) end
+        local s = uiScale.Scale
+        if s <= 0 then s = 1 end
+        return Vector2.new((ap.X + sz.X * 0.5 - base.X) / s, (ap.Y + sz.Y * 0.5 - base.Y) / s)
+    end
+
+    local P_START = 0.5
+    local function animatePage(origin)
+        origin = origin or Vector2.new(0, 0)
         fade.GroupTransparency = 1
-        pageScale.Scale = 0.9
-        pageHolder.Position = UDim2.fromOffset(60, 116)
-        Tween(fade, 0.42, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(pageScale, 0.42, { Scale = 1 }, Enum.EasingStyle.Back)
-        Tween(pageHolder, 0.42, { Position = UDim2.fromOffset(80, 108) }, Enum.EasingStyle.Quint)
+        pageScale.Scale = P_START
+        -- Start shifted so `origin` stays fixed; both tweens share the same
+        -- easing, which keeps the scale anchored exactly on that point.
+        fade.Position = UDim2.fromOffset(origin.X * (1 - P_START), origin.Y * (1 - P_START))
+        Tween(fade, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+        Tween(pageScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        Tween(fade, 0.5, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     end
     Window.Animate = animatePage
 
@@ -1340,7 +1358,7 @@ function Library:CreateWindow(cfg)
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
             layoutSubs()
             if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
-            animatePage()
+            animatePage(pageOrigin(btn))
             runSearch()
         end
         btn.MouseButton1Click:Connect(function() Tab:Select() end)
@@ -1378,7 +1396,7 @@ function Library:CreateWindow(cfg)
                 Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
                 sb.TextColor3 = Theme.Text
                 movePill()
-                animatePage()
+                animatePage(pageOrigin(sb))
                 runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
@@ -1485,15 +1503,18 @@ function Library:CreateWindow(cfg)
                 makeGlow(boxStroke)
                 table.insert(boxPulses, boxStroke)
                 local box = New("Frame", {
-                    Size = UDim2.new(1, 0, 1, -boxY), Position = UDim2.fromOffset(0, boxY),
+                    Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
+                    AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                local list = New("ScrollingFrame", {
-                    Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
-                    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-                    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box,
+                -- Plain auto-sizing container (not a scroller): the panel is always
+                -- exactly as tall as its contents, so nothing is ever clipped.
+                local list = New("Frame", {
+                    Size = UDim2.new(1, -24, 0, 0), Position = UDim2.fromOffset(12, 1),
+                    AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, BorderSizePixel = 0,
+                    Parent = box,
                 }, {
                     New("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
                     New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
@@ -2026,17 +2047,20 @@ function Library:CreateWindow(cfg)
                 -- directly below it. Self-contained so callers just call :Set().
                 function G:AddStat(o)
                     o = o or {}
-                    local r = row(o.Height or 74, o.Name)
+                    local h = o.Height or 74
+                    local r = row(h, o.Name)
                     local card = New("Frame", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
                         BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
                     }, { Corner(12), Stroke() })
                     Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 14, TextColor3 = Theme.TextDisabled,
-                        Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 12),
+                        Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 10),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = card })
+                    -- The value fills whatever height the card has left, so the
+                    -- card can be made as short as the label + text need.
                     local valueLbl = Label({ Text = tostring(o.Default or "0"), Font = Theme.FontBold,
                         TextSize = o.ValueSize or 32, TextColor3 = o.ValueColor or Theme.Text,
-                        Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 0, 28),
+                        Size = UDim2.new(1, 0, 1, -26), Position = UDim2.fromOffset(0, 24),
                         TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Top, Parent = card })
                     local suffix = o.Suffix or ""
                     local obj = {}
@@ -2059,255 +2083,6 @@ function Library:CreateWindow(cfg)
                         ClipsDescendants = true, Parent = r,
                     }, { Corner(12), Stroke() })
                     buildLifeline(screen, COL_W - 24, h, o)
-                end
-
-                -- 3D character preview with optional ESP overlays. Renders the
-                -- local player's *in-game* character (cloned from the live
-                -- Character model, so it matches whatever they are wearing /
-                -- holding right now) on a slow turntable. It can also project
-                -- the rig's joints into the viewport to draw a 2D box, corner
-                -- box and skeleton on top of the model.
-                function G:AddModelPreview(o)
-                    o = o or {}
-                    local r = row(o.Height or 300, o.Name)
-
-                    local screen = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
-                        BackgroundTransparency = 0.25, BorderSizePixel = 0,
-                        ClipsDescendants = true, Parent = r,
-                    }, { Corner(12), Stroke() })
-
-                    local vp = New("ViewportFrame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = screen,
-                    })
-                    vp.Ambient = Color3.fromRGB(190, 190, 200)
-                    vp.LightColor = Color3.fromRGB(255, 255, 255)
-                    vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
-                    local cam = New("Camera", {})
-                    cam.FieldOfView = 32
-                    vp.CurrentCamera = cam
-
-                    local overlay = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-                        ClipsDescendants = true, ZIndex = 5, Parent = screen,
-                    })
-
-                    -- Overlay pools: created once, shown/hidden per frame.
-                    local boxRect = New("Frame", {
-                        BackgroundTransparency = 1, Visible = false, ZIndex = 5, Parent = overlay,
-                    }, { Stroke(Theme.Accent, 0.2) })
-                    local boxStroke = boxRect:FindFirstChildOfClass("UIStroke")
-                    if boxStroke then boxStroke.Thickness = 1.5 end
-
-                    local cornerFrames = {}
-                    for i = 1, 8 do
-                        cornerFrames[i] = New("Frame", {
-                            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0,
-                            Visible = false, ZIndex = 5, Parent = overlay,
-                        }, { Corner(100) })
-                    end
-
-                    local linePool = {}
-                    for i = 1, 24 do
-                        linePool[i] = New("Frame", {
-                            Size = UDim2.new(), AnchorPoint = Vector2.new(0.5, 0.5),
-                            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0,
-                            Visible = false, ZIndex = 5, Parent = overlay,
-                        }, { Corner(100) })
-                    end
-
-                    local esp = { box = false, corner = false, skeleton = false }
-                    local scale = o.Scale or 1
-                    local world, model, focus, dist
-
-                    local function build()
-                        if world then world:Destroy(); world = nil end
-                        model, focus, dist = nil, nil, nil
-                        local m
-                        local char = LocalPlayer.Character
-                        if char then
-                            local ok, c = pcall(function() return char:Clone() end)
-                            if ok then m = c end
-                        end
-                        if not m then
-                            local ok, c = pcall(function() return Players:CreateHumanoidModelFromUserId(LocalPlayer.UserId) end)
-                            if ok then m = c end
-                        end
-                        if not m then return end
-                        for _, d in ipairs(m:GetDescendants()) do
-                            if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") or d:IsA("Tool") then
-                                d:Destroy()
-                            elseif d:IsA("BasePart") then
-                                d.Anchored = true
-                            end
-                        end
-                        local w = New("WorldModel", {})
-                        m.Parent = w
-                        w.Parent = vp
-                        world, model = w, m
-                        local pivot = m:GetPivot()
-                        local ext = m:GetExtentsSize()
-                        focus = pivot.Position + Vector3.new(0, ext.Y * 0.06, 0)
-                        dist = math.max(ext.X, ext.Y, ext.Z) * 1.75 + 2
-                    end
-
-                    -- Manual perspective projection: turn a world point into
-                    -- pixel coords inside the viewport (the viewport camera's
-                    -- own ViewportSize is unreliable, so we derive the focal
-                    -- length from the overlay's measured size + the camera FOV).
-                    local function project(wp)
-                        local rel = cam.CFrame:PointToObjectSpace(wp)
-                        local depth = -rel.Z
-                        if depth <= 0.05 then return nil end
-                        local sz = overlay.AbsoluteSize
-                        if sz.X < 1 or sz.Y < 1 then return nil end
-                        local f = (sz.Y * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5))
-                        return Vector2.new(sz.X * 0.5 + rel.X * f / depth, sz.Y * 0.5 - rel.Y * f / depth)
-                    end
-
-                    local function drawLine(i, a, b)
-                        local ln = linePool[i]
-                        if not ln then return end
-                        if not a or not b then ln.Visible = false; return end
-                        local d = b - a
-                        ln.Visible = true
-                        ln.Size = UDim2.fromOffset(d.Magnitude, 1.5)
-                        ln.Position = UDim2.fromOffset((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5)
-                        ln.Rotation = math.deg(math.atan2(d.Y, d.X))
-                    end
-
-                    -- R15 + R6 connection list; a pair is drawn only when both
-                    -- parts exist, so the same table drives both rig types.
-                    local SKELETON = {
-                        { "Head", "UpperTorso" }, { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" },
-                        { "LeftLowerArm", "LeftHand" }, { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" },
-                        { "RightLowerArm", "RightHand" }, { "UpperTorso", "LowerTorso" }, { "LowerTorso", "LeftUpperLeg" },
-                        { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" }, { "LowerTorso", "RightUpperLeg" },
-                        { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
-                        { "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
-                        { "Torso", "Left Leg" }, { "Torso", "Right Leg" },
-                    }
-                    local JOINT_NAMES = {
-                        "Head", "UpperTorso", "LowerTorso", "Torso",
-                        "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
-                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
-                        "Left Arm", "Right Arm", "Left Leg", "Right Leg",
-                    }
-
-                    local function updateOverlay()
-                        local pts = {}
-                        if model then
-                            for _, nm in ipairs(JOINT_NAMES) do
-                                local p = model:FindFirstChild(nm)
-                                if p and p:IsA("BasePart") then pts[nm] = project(p.Position) end
-                            end
-                        end
-
-                        if (esp.box or esp.corner) and model then
-                            local bcf, bsize = model:GetBoundingBox()
-                            local hx, hy, hz = bsize.X * 0.5, bsize.Y * 0.5, bsize.Z * 0.5
-                            local minx, miny, maxx, maxy
-                            for _, sx in ipairs({ -1, 1 }) do
-                                for _, sy in ipairs({ -1, 1 }) do
-                                    for _, sz in ipairs({ -1, 1 }) do
-                                        local sp = project((bcf * CFrame.new(sx * hx, sy * hy, sz * hz)).Position)
-                                        if sp then
-                                            minx = (minx and math.min(minx, sp.X)) or sp.X
-                                            miny = (miny and math.min(miny, sp.Y)) or sp.Y
-                                            maxx = (maxx and math.max(maxx, sp.X)) or sp.X
-                                            maxy = (maxy and math.max(maxy, sp.Y)) or sp.Y
-                                        end
-                                    end
-                                end
-                            end
-                            if minx then
-                                local bw, bh = maxx - minx, maxy - miny
-                                if esp.box then
-                                    boxRect.Visible = true
-                                    boxRect.Position = UDim2.fromOffset(minx, miny)
-                                    boxRect.Size = UDim2.fromOffset(bw, bh)
-                                else
-                                    boxRect.Visible = false
-                                end
-                                if esp.corner then
-                                    local len = math.min(bw, bh) * 0.22
-                                    local th = 2
-                                    local specs = {
-                                        { minx, miny, 1, 1 }, { maxx, miny, -1, 1 },
-                                        { minx, maxy, 1, -1 }, { maxx, maxy, -1, -1 },
-                                    }
-                                    local idx = 0
-                                    for _, s in ipairs(specs) do
-                                        local ox, oy, dx, dy = s[1], s[2], s[3], s[4]
-                                        idx += 1
-                                        local hArm = cornerFrames[idx]
-                                        hArm.Visible = true
-                                        hArm.Size = UDim2.fromOffset(len, th)
-                                        hArm.Position = UDim2.fromOffset(dx < 0 and (ox - len) or ox, oy)
-                                        idx += 1
-                                        local vArm = cornerFrames[idx]
-                                        vArm.Visible = true
-                                        vArm.Size = UDim2.fromOffset(th, len)
-                                        vArm.Position = UDim2.fromOffset(dx < 0 and (ox - th) or ox, dy < 0 and (oy - len) or oy)
-                                    end
-                                else
-                                    for _, c in ipairs(cornerFrames) do c.Visible = false end
-                                end
-                            else
-                                boxRect.Visible = false
-                                for _, c in ipairs(cornerFrames) do c.Visible = false end
-                            end
-                        else
-                            boxRect.Visible = false
-                            for _, c in ipairs(cornerFrames) do c.Visible = false end
-                        end
-
-                        local li = 0
-                        if esp.skeleton then
-                            for _, pair in ipairs(SKELETON) do
-                                li += 1
-                                drawLine(li, pts[pair[1]], pts[pair[2]])
-                            end
-                        end
-                        for i = li + 1, #linePool do linePool[i].Visible = false end
-                    end
-
-                    -- Single loop drives both the turntable and the projection.
-                    -- The "size" slider zooms via the camera distance so it
-                    -- works on any rig (R6 included), not just R15.
-                    task.spawn(function()
-                        while screen.Parent do
-                            if focus and dist then
-                                local d = dist / math.max(scale, 0.05)
-                                local ang = os.clock() * 0.6
-                                cam.CFrame = CFrame.lookAt(
-                                    focus + Vector3.new(math.sin(ang) * d, d * 0.05, math.cos(ang) * d), focus)
-                            end
-                            updateOverlay()
-                            task.wait(0.03)
-                        end
-                    end)
-
-                    build()
-                    pcall(function()
-                        LocalPlayer.CharacterAdded:Connect(function()
-                            task.delay(0.6, function() if screen.Parent then build() end end)
-                        end)
-                    end)
-
-                    local obj = {}
-                    function obj:SetScale(v)
-                        scale = tonumber(v) or 1
-                    end
-                    function obj:SetESP(t)
-                        t = t or {}
-                        if t.box ~= nil then esp.box = t.box end
-                        if t.corner ~= nil then esp.corner = t.corner end
-                        if t.skeleton ~= nil then esp.skeleton = t.skeleton end
-                    end
-                    function obj:Rebuild() build() end
-                    obj.Frame, obj.Viewport = screen, vp
-                    return obj
                 end
 
                 -- Vertical slider primitive (value box on top, track in the middle,
@@ -2485,10 +2260,14 @@ function Library:CreateWindow(cfg)
             -- Standard column group.
             function Sub:AddGroup(gname, gicon, side, height)
                 local col = (side == "Right") and Sub.Right or Sub.Left
+                -- Groups no longer scroll: each panel grows to fit everything
+                -- inside it, so the passed height is only a *minimum* (0 / nil
+                -- means "exactly as tall as the content").
                 local holder = New("Frame", {
-                    Size = UDim2.fromOffset(COL_W, height or 377), BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(COL_W, 0), BackgroundTransparency = 1,
+                    AutomaticSize = Enum.AutomaticSize.Y,
                     LayoutOrder = #col:GetChildren(), Parent = col,
-                })
+                }, { New("UISizeConstraint", { MinSize = Vector2.new(0, height or 0) }) })
                 return buildGroup(holder, gname, gicon, COL_W)
             end
 
@@ -2548,9 +2327,8 @@ function Library:CreateWindow(cfg)
                     BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
                 }, { Corner(100) })
 
-                -- Tapping the picture fires an expanding shockwave ring around the
-                -- bubble (a cosmetic pulse; the character preview lives in the
-                -- main menu's "Model" section).
+                -- Tapping the picture fires an expanding shockwave ring around
+                -- the bubble (a purely cosmetic pulse).
                 local function shockwave()
                     local wave = New("Frame", {
                         Size = UDim2.fromOffset(avSize, avSize), AnchorPoint = Vector2.new(0.5, 0.5),

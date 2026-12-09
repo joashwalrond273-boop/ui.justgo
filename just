@@ -866,20 +866,40 @@ function Library:CreateWindow(cfg)
     -- Tabs flagged with group 0 are always visible (e.g. Config).
     local currentGroup = 1
     local arrowBtn, arrowGlyph
+    -- "side" = the classic vertical rail; "top" = the rail torn out and laid
+    -- horizontally across the header. Flipped by dropping the arrow.
+    local railMode = "side"
 
-    -- Distribute every visible rail entry evenly so each gap (top edge, between
-    -- items, bottom edge) is identical and the column always fits inside the bubble.
+    -- Distribute every visible rail entry evenly so each gap (edge, between
+    -- items, edge) is identical and the run always fits inside the bubble. The
+    -- direction follows railMode so the same maths works vertically or
+    -- horizontally.
     local railItems = {}
     local function layoutRail()
+        local top = (railMode == "top")
         local total, n = 0, 0
         for _, it in ipairs(railItems) do
-            if it.obj.Parent == tabList then total += it.h; n += 1 end
+            if it.obj.Parent == tabList then
+                total += top and it.obj.Size.X.Offset or it.obj.Size.Y.Offset
+                n += 1
+            end
         end
-        if n == 0 then return end
-        local gap = math.max(0, (RAIL_H - total) / (n + 1))
+        if n == 0 then
+            tabLayout.Padding = UDim.new(0, 0)
+            tabPad.PaddingTop = UDim.new(0, 0); tabPad.PaddingBottom = UDim.new(0, 0)
+            tabPad.PaddingLeft = UDim.new(0, 0); tabPad.PaddingRight = UDim.new(0, 0)
+            return
+        end
+        local extent = top and tabBubble.Size.X.Offset or RAIL_H
+        local gap = math.max(0, (extent - total) / (n + 1))
         tabLayout.Padding = UDim.new(0, gap)
-        tabPad.PaddingTop = UDim.new(0, gap)
-        tabPad.PaddingBottom = UDim.new(0, gap)
+        if top then
+            tabPad.PaddingTop = UDim.new(0, 0); tabPad.PaddingBottom = UDim.new(0, 0)
+            tabPad.PaddingLeft = UDim.new(0, gap); tabPad.PaddingRight = UDim.new(0, gap)
+        else
+            tabPad.PaddingLeft = UDim.new(0, 0); tabPad.PaddingRight = UDim.new(0, 0)
+            tabPad.PaddingTop = UDim.new(0, gap); tabPad.PaddingBottom = UDim.new(0, gap)
+        end
     end
 
     -- Show / hide whole groups of tabs, animating the buttons that slide in.
@@ -1077,10 +1097,143 @@ function Library:CreateWindow(cfg)
     end
     Window.Animate = animatePage
 
+    -- ==== Detachable tab rail ============================================
+    -- Hold the double-arrow for 2s to tear it out of the rail, then drop it on
+    -- the top edge of the menu to lay the rail out horizontally (the search box
+    -- shortens, the page area slides left into the old rail space and the title
+    -- grows). Drop it back on the left edge to restore the vertical rail.
+    local dragArea = New("Frame", { Name = "DragArea", Size = UDim2.fromOffset(WIDTH - 408, 56), BackgroundTransparency = 1, Parent = main })
+
+    -- Target geometry for each rail orientation.
+    local TOPMODE = {
+        rail     = { Size = UDim2.fromOffset(360, 42), Position = UDim2.fromOffset(282, 12) },
+        title    = { Size = UDim2.fromOffset(150, 50), Position = UDim2.fromOffset(8, 8) }, titleText = 30,
+        tabTitle = { Size = UDim2.fromOffset(110, 42), Position = UDim2.fromOffset(164, 12) }, tabTitleText = 15,
+        search   = { Size = UDim2.fromOffset(146, 42), Position = UDim2.fromOffset(650, 12) },
+        sub      = { Size = UDim2.fromOffset(WIDTH - 12, 26),  Position = UDim2.fromOffset(6, 74) },
+        page     = { Size = UDim2.fromOffset(WIDTH - 12, 377), Position = UDim2.fromOffset(6, 108) },
+        colW     = math.floor((WIDTH - 12 - 8) / 2),
+        dragW    = 274,
+    }
+    local SIDEMODE = {
+        rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12) },
+        title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(80, 12) }, titleText = 25,
+        tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(196, 12) }, tabTitleText = 22,
+        search   = { Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12) },
+        sub      = { Size = UDim2.fromOffset(WIDTH - 94, 26),  Position = UDim2.fromOffset(80, 74) },
+        page     = { Size = UDim2.fromOffset(WIDTH - 94, 377), Position = UDim2.fromOffset(80, 108) },
+        colW     = COL_W,
+        dragW    = WIDTH - 408,
+    }
+
+    -- The two page columns are fixed-width, so widening the page area on its own
+    -- would just leave a gap on the right. Resize the columns (and their group
+    -- holders) so the panels actually fill the reclaimed rail space.
+    local function reflowColumns(colW)
+        for _, t in ipairs(Window.Tabs) do
+            for _, s in ipairs(t.Subtabs) do
+                if s.Left and s.Right and not s._hasHeader then
+                    s.Left.Size  = UDim2.fromOffset(colW, 377)
+                    s.Right.Size = UDim2.fromOffset(colW, 377)
+                    s.Right.Position = UDim2.fromOffset(colW + 8, 0)
+                    for _, col in ipairs({ s.Left, s.Right }) do
+                        for _, child in ipairs(col:GetChildren()) do
+                            if child:IsA("Frame") then child.Size = UDim2.fromOffset(colW, 0) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function setRailLayout(mode)
+        local o = (mode == "top") and TOPMODE or SIDEMODE
+        railMode = mode
+        tabLayout.FillDirection = (mode == "top") and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
+        Tween(tabBubble, .45, { Size = o.rail.Size, Position = o.rail.Position }, Enum.EasingStyle.Quint)
+        Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
+        Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
+        Tween(tabTitleBubble, .45, { Size = o.tabTitle.Size, Position = o.tabTitle.Position }, Enum.EasingStyle.Quint)
+        Tween(tabTitle, .45, { TextSize = o.tabTitleText }, Enum.EasingStyle.Quint)
+        Tween(searchFrame, .45, { Size = o.search.Size, Position = o.search.Position }, Enum.EasingStyle.Quint)
+        Tween(subHolder, .45, { Size = o.sub.Size, Position = o.sub.Position }, Enum.EasingStyle.Quint)
+        Tween(pageHolder, .45, { Size = o.page.Size, Position = o.page.Position }, Enum.EasingStyle.Quint)
+        dragArea.Size = UDim2.fromOffset(o.dragW, 56)
+        reflowColumns(o.colW)
+        -- Keep the rail spacing in step while the bubble animates to its new size.
+        task.spawn(function()
+            for _ = 1, 16 do layoutRail(); task.wait(0.03) end
+            layoutRail()
+        end)
+    end
+
+    -- Drop-zone hints shown while the arrow is being dragged.
+    local hintTop = New("Frame", {
+        Size = UDim2.fromOffset(WIDTH - 12, 54), Position = UDim2.fromOffset(6, 4),
+        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, Visible = false, ZIndex = 40,
+        Parent = main,
+    }, { Corner(14) })
+    local hintSide = New("Frame", {
+        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
+        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, Visible = false, ZIndex = 40,
+        Parent = main,
+    }, { Corner(28) })
+    local function showRailHints(on)
+        if not on then hintTop.Visible = false; hintSide.Visible = false; return end
+        hintTop.Visible, hintSide.Visible = true, true
+        hintTop.BackgroundTransparency, hintSide.BackgroundTransparency = 1, 1
+        Tween(hintTop, .25, { BackgroundTransparency = 0.85 }, Enum.EasingStyle.Quint)
+        Tween(hintSide, .25, { BackgroundTransparency = 0.85 }, Enum.EasingStyle.Quint)
+    end
+
+    local railDragging = false
+    local function railLocal(input)
+        local s = uiScale.Scale
+        if s <= 0 then s = 1 end
+        return (input.Position - main.AbsolutePosition) / s
+    end
+    local function beginRailDrag(input)
+        if railDragging or not arrowBtn then return end
+        railDragging = true
+        arrowBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+        arrowBtn.ZIndex = 50
+        arrowBtn.Parent = main
+        local p = railLocal(input)
+        arrowBtn.Position = UDim2.fromOffset(p.X, p.Y)
+        layoutRail()
+        showRailHints(true)
+    end
+    local function finishRailDrag(input)
+        if not railDragging then return end
+        railDragging = false
+        showRailHints(false)
+        local p = railLocal(input)
+        local mode = railMode
+        if p.Y < 62 then mode = "top"
+        elseif p.X < 84 then mode = "side" end
+        arrowBtn.ZIndex = 1
+        arrowBtn.AnchorPoint = Vector2.new(0, 0)
+        arrowBtn.Parent = tabList
+        Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
+        setRailLayout(mode)
+    end
+
+    UserInputService.InputChanged:Connect(function(input)
+        if not railDragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            local p = railLocal(input)
+            arrowBtn.Position = UDim2.fromOffset(p.X, p.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if not railDragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            finishRailDrag(input)
+        end
+    end)
+
     do
         local dragging, dragStart, startPos
-        -- Header drag handle (kept clear of the search box so typing still works)
-        local dragArea = New("Frame", { Size = UDim2.fromOffset(WIDTH - 408, 56), BackgroundTransparency = 1, Parent = main })
         local function begin(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging, dragStart, startPos = true, input.Position, main.Position
@@ -1227,12 +1380,31 @@ function Library:CreateWindow(cfg)
             table.insert(railItems, { obj = arrowBtn, h = 26 })
             arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
             arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
-            arrowBtn.MouseButton1Click:Connect(function()
+            -- A quick click swaps the tab groups. Holding the arrow down for 2s
+            -- tears it out of the rail so it can be dragged to the top (lay the
+            -- rail out horizontally) or back to the left edge (vertical rail).
+            local holdToken
+            arrowBtn.InputBegan:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local token = {}
+                holdToken = token
+                Tween(arrowBtn, 2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Linear)
+                task.delay(2, function()
+                    if holdToken ~= token then return end
+                    holdToken = nil
+                    beginRailDrag(input)
+                end)
+            end)
+            arrowBtn.InputEnded:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                if not holdToken then return end
+                holdToken = nil
                 currentGroup = (currentGroup == 1) and 2 or 1
                 if arrowGlyph then
                     Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
             end)
         end
 
@@ -2332,6 +2504,9 @@ function Library:CreateWindow(cfg)
             -- and a live player-count bubble pinned to the right edge.
             function Sub:AddHeader(o)
                 o = o or {}
+                -- A header pins the two columns to a fixed offset/height, so the
+                -- rail reflow must leave this subtab's columns alone.
+                self._hasHeader = true
                 local H = o.Height or 96
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),

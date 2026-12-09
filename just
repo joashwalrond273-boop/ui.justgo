@@ -1061,12 +1061,19 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(WIDTH - 94, 377), Position = UDim2.fromOffset(80, 108),
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
-    local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
+    local fade = New("CanvasGroup", {
+        Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundTransparency = 1, Parent = pageHolder,
+    })
+    local fadeScale = New("UIScale", { Scale = 1, Parent = fade })
 
-    -- Plain cross-fade whenever a tab / subtab page is shown.
+    -- Cross-fade whenever a tab / subtab page is shown, plus a springy bounce:
+    -- the page pops up from slightly small and overshoots back to full size.
     local function animatePage()
         fade.GroupTransparency = 1
         Tween(fade, 0.35, { GroupTransparency = 0 }, Enum.EasingStyle.Quart)
+        fadeScale.Scale = 0.93
+        Tween(fadeScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     end
     Window.Animate = animatePage
 

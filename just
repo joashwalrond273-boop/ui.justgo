@@ -1128,17 +1128,27 @@ function Library:CreateWindow(cfg)
 
     -- The two page columns are fixed-width, so widening the page area on its own
     -- would just leave a gap on the right. Resize the columns (and their group
-    -- holders) so the panels actually fill the reclaimed rail space.
+    -- holders) so the panels actually fill the reclaimed rail space. Subtabs with
+    -- a full-width header keep their pushed-down offset and widen that header too.
     local function reflowColumns(colW)
         for _, t in ipairs(Window.Tabs) do
             for _, s in ipairs(t.Subtabs) do
-                if s.Left and s.Right and not s._hasHeader then
-                    s.Left.Size  = UDim2.fromOffset(colW, 377)
-                    s.Right.Size = UDim2.fromOffset(colW, 377)
-                    s.Right.Position = UDim2.fromOffset(colW + 8, 0)
+                if s.Left and s.Right then
+                    local y = s._colY or 0
+                    local h = math.max(0, 377 - y)
+                    s.Left.Size  = UDim2.fromOffset(colW, h)
+                    s.Right.Size = UDim2.fromOffset(colW, h)
+                    s.Left.Position  = UDim2.fromOffset(0, y)
+                    s.Right.Position = UDim2.fromOffset(colW + 8, y)
                     for _, col in ipairs({ s.Left, s.Right }) do
                         for _, child in ipairs(col:GetChildren()) do
                             if child:IsA("Frame") then child.Size = UDim2.fromOffset(colW, 0) end
+                        end
+                    end
+                    if s._headers then
+                        for _, hd in ipairs(s._headers) do
+                            hd.holder.Size = UDim2.fromOffset(colW * 2 + 8, hd.holder.Size.Y.Offset)
+                            hd.sizeLife(colW)
                         end
                     end
                 end
@@ -2433,9 +2443,6 @@ function Library:CreateWindow(cfg)
             -- and a live player-count bubble pinned to the right edge.
             function Sub:AddHeader(o)
                 o = o or {}
-                -- A header pins the two columns to a fixed offset/height, so the
-                -- rail reflow must leave this subtab's columns alone.
-                self._hasHeader = true
                 local H = o.Height or 96
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
@@ -2447,6 +2454,9 @@ function Library:CreateWindow(cfg)
                 local ch = math.max(0, 377 - fullH)
                 Sub.Left.Size  = UDim2.fromOffset(COL_W, ch)
                 Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
+                -- A header pushes both columns down, so the rail reflow must keep
+                -- this vertical offset when it widens the columns.
+                Sub._colY = fullH
 
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
@@ -2465,14 +2475,20 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.fromOffset(avSize, avSize), Position = UDim2.fromOffset(pad, pad),
                     BackgroundColor3 = Theme.Button, Parent = box,
                 }, { Corner(100), avStroke })
-                local avRing = New("UIGradient", {
+                -- The ring's gradient has to be rebuilt on every theme change
+                -- (a plain UIGradient keeps its creation colour, so the ring
+                -- stayed crimson after switching themes).
+                local function avRingColors()
+                    local a = Theme.Accent
+                    return ColorSequence.new({
+                        ColorSequenceKeypoint.new(0.00, a),
+                        ColorSequenceKeypoint.new(0.18, a:Lerp(Color3.new(1, 1, 1), 0.85)),
+                        ColorSequenceKeypoint.new(0.36, a),
+                        ColorSequenceKeypoint.new(1.00, a),
+                    })
+                end
+                local avRing = themedGradient({
                     Rotation = 0,
-                    Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, Theme.Accent),
-                        ColorSequenceKeypoint.new(0.18, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.85)),
-                        ColorSequenceKeypoint.new(0.36, Theme.Accent),
-                        ColorSequenceKeypoint.new(1.00, Theme.Accent),
-                    }),
                     Transparency = NumberSequence.new({
                         NumberSequenceKeypoint.new(0.00, 0.5),
                         NumberSequenceKeypoint.new(0.18, 0.0),
@@ -2480,7 +2496,7 @@ function Library:CreateWindow(cfg)
                         NumberSequenceKeypoint.new(1.00, 0.5),
                     }),
                     Parent = avStroke,
-                })
+                }, avRingColors)
                 local avImg = New("ImageLabel", {
                     Size = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                     BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
@@ -2510,7 +2526,7 @@ function Library:CreateWindow(cfg)
                 })
 
                 -- Tap the picture: pop the crown in and spin the bubble (picture
-                -- + ring) for a full 3 seconds, then settle back upright.
+                -- + ring) for a full second, then settle back upright.
                 local spinning = false
                 local function spinAvatar()
                     if spinning then return end
@@ -2520,7 +2536,7 @@ function Library:CreateWindow(cfg)
                         Enum.EasingStyle.Back, Enum.EasingDirection.Out)
                     task.spawn(function()
                         local start, last, speed = os.clock(), os.clock(), 900
-                        while avBubble.Parent and (os.clock() - start) < 3 do
+                        while avBubble.Parent and (os.clock() - start) < 1 do
                             local now = os.clock()
                             avBubble.Rotation = (avBubble.Rotation + speed * (now - last)) % 360
                             last = now
@@ -2581,7 +2597,6 @@ function Library:CreateWindow(cfg)
 
                 -- Display name (bold/blocky) + @username + game-id bubble.
                 local textX = pad + avSize + 14
-                local pcLeft = CONTENT_W - pad - pcW
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
                 local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
@@ -2600,20 +2615,32 @@ function Library:CreateWindow(cfg)
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
                 -- Optional ECG "heartbeat" lifeline sitting between the identity
-                -- block and the player-count bubble.
+                -- block and the player-count bubble. Its width spans the leftover
+                -- space, so it grows when the rail is at the top and the page
+                -- widens (rebuilt at the new width on every rail change).
                 if o.Lifeline then
                     local lifeX = textX + textW + 14
-                    local lifeW = math.max(pcLeft - lifeX - 14, 80)
                     local lifeStroke = Stroke(Theme.Accent, 0.35)
                     local lifeBubble = New("Frame", {
-                        Size = UDim2.fromOffset(lifeW, avSize), Position = UDim2.fromOffset(lifeX, pad),
+                        Position = UDim2.fromOffset(lifeX, pad),
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
                     }, { Corner(14), lifeStroke })
-                    local lifeScreen = New("Frame", {
-                        Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
-                        BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
-                    })
-                    buildLifeline(lifeScreen, lifeW - 16, avSize - 16, { Padding = 8, Margin = 8, Beats = 2.6 })
+                    local function sizeLife(colW)
+                        local lifeW = math.max((colW * 2 + 8) - (lifeX + pad + pcW + 14), 80)
+                        lifeBubble.Size = UDim2.fromOffset(lifeW, avSize)
+                        -- Rebuild the trace so it fills the new width; the previous
+                        -- screen's sweep loop ends once it is destroyed.
+                        local old = lifeBubble:FindFirstChild("LifeScreen")
+                        if old then old:Destroy() end
+                        local lifeScreen = New("Frame", {
+                            Name = "LifeScreen", Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
+                            BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
+                        })
+                        buildLifeline(lifeScreen, lifeW - 16, avSize - 16, { Padding = 8, Margin = 8, Beats = 2.6 })
+                    end
+                    sizeLife(COL_W)
+                    Sub._headers = Sub._headers or {}
+                    table.insert(Sub._headers, { holder = holder, sizeLife = sizeLife })
                 end
 
                 local function refresh()

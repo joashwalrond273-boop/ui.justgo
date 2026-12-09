@@ -1097,11 +1097,11 @@ function Library:CreateWindow(cfg)
     end
     Window.Animate = animatePage
 
-    -- ==== Detachable tab rail ============================================
-    -- Hold the double-arrow for 2s to tear it out of the rail, then drop it on
-    -- the top edge of the menu to lay the rail out horizontally (the search box
-    -- shortens, the page area slides left into the old rail space and the title
-    -- grows). Drop it back on the left edge to restore the vertical rail.
+    -- ==== Switchable tab rail ============================================
+    -- Tapping the profile picture in a group header flips the rail between the
+    -- classic vertical bar on the left and a horizontal bar laid across the top
+    -- (the search box shortens, the page area slides left into the old rail
+    -- space and the title grows). Tap it again to put the rail back on the side.
     local dragArea = New("Frame", { Name = "DragArea", Size = UDim2.fromOffset(WIDTH - 408, 56), BackgroundTransparency = 1, Parent = main })
 
     -- Target geometry for each rail orientation.
@@ -1167,84 +1167,11 @@ function Library:CreateWindow(cfg)
         end)
     end
 
-    -- Drop-zone hints shown while the arrow is being dragged.
-    local hintTop = New("Frame", {
-        Size = UDim2.fromOffset(WIDTH - 12, 54), Position = UDim2.fromOffset(6, 4),
-        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, Visible = false, ZIndex = 40,
-        Parent = main,
-    }, { Corner(14) })
-    local hintSide = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
-        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1, Visible = false, ZIndex = 40,
-        Parent = main,
-    }, { Corner(28) })
-    local function showRailHints(on)
-        if not on then hintTop.Visible = false; hintSide.Visible = false; return end
-        hintTop.Visible, hintSide.Visible = true, true
-        hintTop.BackgroundTransparency, hintSide.BackgroundTransparency = 1, 1
-        Tween(hintTop, .25, { BackgroundTransparency = 0.85 }, Enum.EasingStyle.Quint)
-        Tween(hintSide, .25, { BackgroundTransparency = 0.85 }, Enum.EasingStyle.Quint)
+    -- Tapping the profile picture in a group header flips the rail between the
+    -- vertical side bar and the horizontal bar across the top of the menu.
+    local function toggleRailLayout()
+        setRailLayout((railMode == "top") and "side" or "top")
     end
-
-    local railDragging = false
-    local railMouse        -- last seen cursor position (screen space)
-    local railPos          -- arrow's local top-left while it is being dragged
-
-    local function railScale()
-        local s = uiScale.Scale
-        if s <= 0 then s = 1 end
-        return s
-    end
-
-    local function beginRailDrag()
-        if railDragging or not arrowBtn then return end
-        railDragging = true
-        -- Keep the arrow exactly where it visually sits, then move it by the
-        -- cursor's on-screen delta. Using deltas (instead of absolute input
-        -- positions) cancels out any GUI-inset / scale difference, so the arrow
-        -- always tracks the pointer and can never jump or stick.
-        local abs = arrowBtn.AbsolutePosition
-        arrowBtn.ZIndex = 50
-        arrowBtn.Parent = main
-        local p = (abs - main.AbsolutePosition) / railScale()
-        arrowBtn.Position = UDim2.fromOffset(p.X, p.Y)
-        railPos = Vector2.new(p.X, p.Y)
-        layoutRail()
-        showRailHints(true)
-    end
-
-    local function finishRailDrag()
-        if not railDragging then return end
-        railDragging = false
-        showRailHints(false)
-        -- Decide the drop from where the arrow ended up on screen.
-        local center = arrowBtn.AbsolutePosition + arrowBtn.AbsoluteSize / 2
-        local p = (center - main.AbsolutePosition) / railScale()
-        local mode = railMode
-        if p.Y < 62 then mode = "top"
-        elseif p.X < 88 then mode = "side" end
-        arrowBtn.ZIndex = 1
-        arrowBtn.Parent = tabList
-        Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
-        setRailLayout(mode)
-    end
-
-    UserInputService.InputChanged:Connect(function(input)
-        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        local prev = railMouse
-        railMouse = input.Position
-        if railDragging and prev and railPos then
-            local d = (railMouse - prev) / railScale()
-            railPos += d
-            arrowBtn.Position = UDim2.fromOffset(railPos.X, railPos.Y)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if not railDragging then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            finishRailDrag()
-        end
-    end)
 
     do
         local dragging, dragStart, startPos
@@ -1394,25 +1321,13 @@ function Library:CreateWindow(cfg)
             table.insert(railItems, { obj = arrowBtn, h = 26 })
             arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
             arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
-            -- A quick click swaps the tab groups. Holding the arrow down for 2s
-            -- tears it out of the rail so it can be dragged to the top (lay the
-            -- rail out horizontally) or back to the left edge (vertical rail).
-            local holdToken
+            -- A click swaps the visible tab group (1 <-> 2).
             arrowBtn.InputBegan:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                local token = {}
-                holdToken = token
-                Tween(arrowBtn, 2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Linear)
-                task.delay(2, function()
-                    if holdToken ~= token then return end
-                    holdToken = nil
-                    beginRailDrag(input)
-                end)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
             end)
             arrowBtn.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                if not holdToken then return end
-                holdToken = nil
                 currentGroup = (currentGroup == 1) and 2 or 1
                 if arrowGlyph then
                     Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
@@ -2628,6 +2543,7 @@ function Library:CreateWindow(cfg)
                     if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
                         shockwave()
                         spinAvatar()
+                        toggleRailLayout()
                     end
                 end)
 

@@ -1187,48 +1187,62 @@ function Library:CreateWindow(cfg)
     end
 
     local railDragging = false
-    local function railLocal(input)
+    local railMouse        -- last seen cursor position (screen space)
+    local railPos          -- arrow's local top-left while it is being dragged
+
+    local function railScale()
         local s = uiScale.Scale
         if s <= 0 then s = 1 end
-        return (input.Position - main.AbsolutePosition) / s
+        return s
     end
-    local function beginRailDrag(input)
+
+    local function beginRailDrag()
         if railDragging or not arrowBtn then return end
         railDragging = true
-        arrowBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+        -- Keep the arrow exactly where it visually sits, then move it by the
+        -- cursor's on-screen delta. Using deltas (instead of absolute input
+        -- positions) cancels out any GUI-inset / scale difference, so the arrow
+        -- always tracks the pointer and can never jump or stick.
+        local abs = arrowBtn.AbsolutePosition
         arrowBtn.ZIndex = 50
         arrowBtn.Parent = main
-        local p = railLocal(input)
+        local p = (abs - main.AbsolutePosition) / railScale()
         arrowBtn.Position = UDim2.fromOffset(p.X, p.Y)
+        railPos = Vector2.new(p.X, p.Y)
         layoutRail()
         showRailHints(true)
     end
-    local function finishRailDrag(input)
+
+    local function finishRailDrag()
         if not railDragging then return end
         railDragging = false
         showRailHints(false)
-        local p = railLocal(input)
+        -- Decide the drop from where the arrow ended up on screen.
+        local center = arrowBtn.AbsolutePosition + arrowBtn.AbsoluteSize / 2
+        local p = (center - main.AbsolutePosition) / railScale()
         local mode = railMode
         if p.Y < 62 then mode = "top"
-        elseif p.X < 84 then mode = "side" end
+        elseif p.X < 88 then mode = "side" end
         arrowBtn.ZIndex = 1
-        arrowBtn.AnchorPoint = Vector2.new(0, 0)
         arrowBtn.Parent = tabList
         Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
         setRailLayout(mode)
     end
 
     UserInputService.InputChanged:Connect(function(input)
-        if not railDragging then return end
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            local p = railLocal(input)
-            arrowBtn.Position = UDim2.fromOffset(p.X, p.Y)
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local prev = railMouse
+        railMouse = input.Position
+        if railDragging and prev and railPos then
+            local d = (railMouse - prev) / railScale()
+            railPos += d
+            arrowBtn.Position = UDim2.fromOffset(railPos.X, railPos.Y)
         end
     end)
     UserInputService.InputEnded:Connect(function(input)
         if not railDragging then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            finishRailDrag(input)
+            finishRailDrag()
         end
     end)
 

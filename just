@@ -306,10 +306,15 @@ local HttpService  = game:GetService("HttpService")
 local BGM_PRESETS = {
     { id = "101942928369299", Title = "Faded" },
     { id = "122655297602541", Title = "Meant to be" },
-    { id = "98250122413808",  Title = "Legacy" },
     { id = "121631120131597", Title = "did i tell you" },
-    { id = "71792887336304",  Title = "broke my heart" },
-    { id = "110788401793874", Title = "hello" },
+}
+
+-- Ids that used to ship as built-ins but were removed, so a save file from an
+-- earlier build cannot bring them back.
+local BGM_RETIRED = {
+    ["98250122413808"] = true,   -- Legacy
+    ["71792887336304"] = true,   -- broke my heart
+    ["110788401793874"] = true,  -- hello
 }
 
 local BGM = {
@@ -319,9 +324,21 @@ local BGM = {
     Folder = "NeverloseUI",
     File = "NeverloseUI/BGM.json",
     Tracks = {},            -- ordered { { id = "123", Title = "name" }, ... }
-    Presets = {},           -- ids that are locked (cannot be deleted)
     Window = nil,           -- set by CreateWindow so we can fire toasts
 }
+
+-- Built-in ids, kept as a lookup so they count as non-deletable and stay out
+-- of the save file (only custom tracks are persisted).
+local presetSet = {}
+local function isPreset(id) return presetSet[tostring(id)] == true end
+local function seedPresets()
+    for _, p in ipairs(BGM_PRESETS) do
+        presetSet[p.id] = true
+        if not BGM:Has(p.id) then
+            table.insert(BGM.Tracks, { id = p.id, Title = p.Title })
+        end
+    end
+end
 
 local bgmSound = Instance.new("Sound")
 bgmSound.Name = "NeverloseBGM"
@@ -329,16 +346,6 @@ bgmSound.Looped = true
 bgmSound.Volume = BGM.Volume
 bgmSound.PlaybackSpeed = BGM.Pitch
 bgmSound.Parent = SoundService
-
--- Seed the built-in tracks so they show up in the menu straight away, and
--- pick the first one as the default selection.
-for _, p in ipairs(BGM_PRESETS) do
-    table.insert(BGM.Tracks, { id = p.id, Title = p.Title })
-    table.insert(BGM.Presets, p.id)
-end
-if not BGM.CurrentId and BGM.Tracks[1] then
-    BGM.CurrentId, BGM.CurrentTitle = BGM.Tracks[1].id, BGM.Tracks[1].Title
-end
 
 function BGM:Has(id)
     id = tostring(id or "")
@@ -357,7 +364,7 @@ end
 
 function BGM:Remove(id)
     id = tostring(id or "")
-    for _, p in ipairs(BGM.Presets) do if tostring(p) == id then return false, "presets cannot be deleted" end end
+    if isPreset(id) then return false, "presets cannot be deleted" end
     for i, t in ipairs(BGM.Tracks) do
         if t.id == id then
             table.remove(BGM.Tracks, i)
@@ -407,24 +414,33 @@ function BGM:SetPitch(v) BGM.Pitch = v; bgmSound.PlaybackSpeed = v end
 function BGM:Save()
     return (pcall(function()
         if isfolder and not isfolder(BGM.Folder) then makefolder(BGM.Folder) end
+        -- Only custom tracks are persisted; built-in presets ship with the menu
+        -- and must never be written to (or removed from) the save file.
+        local custom = {}
+        for _, t in ipairs(BGM.Tracks) do
+            if not isPreset(t.id) then table.insert(custom, { id = t.id, Title = t.Title }) end
+        end
         writefile(BGM.File, HttpService:JSONEncode({
             Volume = BGM.Volume, Pitch = BGM.Pitch,
-            CurrentId = BGM.CurrentId, Tracks = BGM.Tracks,
+            CurrentId = BGM.CurrentId, Tracks = custom,
         }))
     end))
 end
 
 function BGM:Load()
+    -- Make sure the built-in tracks are always present, even without a save file.
+    seedPresets()
     local ok, data = pcall(function()
         if not (isfile and isfile(BGM.File)) then error("no saved file") end
         return HttpService:JSONDecode(readfile(BGM.File))
     end)
     if not ok or type(data) ~= "table" then return false end
-    -- Keep the built-in presets and append any custom tracks that were saved.
+    -- Append any custom tracks that were saved, skipping retired built-ins so a
+    -- stale save file cannot bring removed songs back.
     if type(data.Tracks) == "table" then
         for _, t in ipairs(data.Tracks) do
             local tid = tostring(t.id or "")
-            if tid ~= "" and not BGM:Has(tid) then
+            if tid ~= "" and not isPreset(tid) and not BGM_RETIRED[tid] and not BGM:Has(tid) then
                 table.insert(BGM.Tracks, { id = tid, Title = tostring(t.Title or ("Track " .. tid)) })
             end
         end
@@ -441,41 +457,54 @@ BGM:Load()
 -- Expose the player (and the section it builds) to the host script.
 Library.BGM = BGM
 
--- Build the music-player menu into `Sub` (a section / subtab handle).
+-- Build the music menu into `Sub` (a section / subtab handle). Everything lives
+-- in one un-named panel: the spinning reel on top, then the transport, the
+-- track picker and the save/load buttons.
 local function buildBgmMenu(Sub)
     if not Sub or not Sub.AddGroup then return end
     -- Remember the section so the host script can drop its own groups in here.
     BGM.Section = Sub
     local function toast(text) if BGM.Window then BGM.Window:Notify(text, "BGM") end end
 
-    -- Left column: transport + audio settings.
-    local player = Sub:AddGroup("Music Player", Icons.feather, "Left", 0)
-    player:AddCheckbox({
+    local g = Sub:AddGroup(nil, nil, "Left", 0)
+
+    -- Hero reel that spins while music plays.
+    g:AddReel({
+        Height = 118,
+        IsPlaying = function() return BGM.IsPlaying end,
+        Title = function() return BGM.CurrentTitle end,
+    })
+
+    g:AddCheckbox({
         Name = "Play Music", Default = BGM.IsPlaying, Flag = "bgm_play", Notify = false,
         Callback = function(v)
+            if v and not BGM.CurrentId then BGM:SetTrack(BGM.Tracks[1] and BGM.Tracks[1].id) end
             BGM:Toggle(v)
             toast(v and ("Playing " .. BGM.CurrentTitle) or "Music stopped")
         end,
     })
-    player:AddSlider({ Name = "Volume", Min = 0, Max = 5, Default = BGM.Volume, Decimals = 1, Flag = "bgm_volume",
+    g:AddSlider({ Name = "Volume", Min = 0, Max = 5, Default = BGM.Volume, Decimals = 1, Flag = "bgm_volume",
         Callback = function(v) BGM:SetVolume(v) end })
-    player:AddSlider({ Name = "Pitch", Min = 0.5, Max = 2, Default = BGM.Pitch, Decimals = 2, Flag = "bgm_pitch",
+    g:AddSlider({ Name = "Pitch", Min = 0.5, Max = 2, Default = BGM.Pitch, Decimals = 2, Flag = "bgm_pitch",
         Callback = function(v) BGM:SetPitch(v) end })
 
-    local save = Sub:AddGroup("Save / Load", nil, "Left", 0)
-    save:AddButton({ Name = "Save BGM", Callback = function()
-        toast(BGM:Save() and "Music settings saved" or "Failed to save")
-    end })
-    save:AddButton({ Name = "Reload BGM", Callback = function()
-        toast(BGM:Load() and ("Loaded - " .. BGM.CurrentTitle) or "No saved settings")
-    end })
+    g:AddSeparator()
 
-    -- Right column: pick / add / remove tracks.
-    local pick = Sub:AddGroup("Music Selection", Icons.pallet, "Right", 0)
-    local idBox    = pick:AddInput({ Name = "New Music ID", Placeholder = "128586477335903", Flag = "bgm_new_id" })
-    local titleBox = pick:AddInput({ Name = "Music Title", Placeholder = "insanely cool music", Flag = "bgm_new_title" })
     local dropdown
-    pick:AddButton({ Name = "Add Music", Callback = function()
+    dropdown = g:AddDropdown({
+        Name = "Select Music", Items = BGM:Titles(), Flag = "bgm_track",
+        Default = BGM.CurrentId and (BGM.CurrentTitle .. " (" .. BGM.CurrentId .. ")") or nil,
+        Callback = function(sel)
+            local id = tostring(sel or ""):match("%((%d+)%)")
+            if id and BGM:SetTrack(id) and BGM.IsPlaying then BGM:Play() end
+        end,
+    })
+
+    g:AddSeparator()
+
+    local idBox    = g:AddInput({ Name = "New Music ID", Placeholder = "128586477335903", Flag = "bgm_new_id" })
+    local titleBox = g:AddInput({ Name = "Music Title", Placeholder = "insanely cool music", Flag = "bgm_new_title" })
+    g:AddButton({ Name = "Add Music", Callback = function()
         local ok, err = BGM:Add(idBox and idBox:Get(), titleBox and titleBox:Get())
         if ok then
             if dropdown then dropdown:Refresh(BGM:Titles()) end
@@ -484,20 +513,21 @@ local function buildBgmMenu(Sub)
         end
         toast(ok and "Music added" or tostring(err))
     end })
-    dropdown = pick:AddDropdown({
-        Name = "Select Music", Items = BGM:Titles(), Flag = "bgm_track",
-        Default = BGM.CurrentId and (BGM.CurrentTitle .. " (" .. BGM.CurrentId .. ")") or nil,
-        Callback = function(sel)
-            local id = tostring(sel or ""):match("%((%d+)%)")
-            if id and BGM:SetTrack(id) and BGM.IsPlaying then BGM:Play() end
-        end,
-    })
-    pick:AddButton({ Name = "Delete Selected", Callback = function()
+    g:AddButton({ Name = "Delete Selected", Callback = function()
         local id = tostring(dropdown and dropdown:Get() or ""):match("%((%d+)%)")
         local ok, err = false, "nothing selected"
         if id then ok, err = BGM:Remove(id) end
         if ok and dropdown then dropdown:Refresh(BGM:Titles()) end
         toast(ok and "Music deleted" or tostring(err))
+    end })
+
+    g:AddSeparator()
+
+    g:AddButton({ Name = "Save BGM", Callback = function()
+        toast(BGM:Save() and "Music settings saved" or "Failed to save")
+    end })
+    g:AddButton({ Name = "Reload BGM", Callback = function()
+        toast(BGM:Load() and ("Loaded - " .. BGM.CurrentTitle) or "No saved settings")
     end })
 end
 
@@ -2627,6 +2657,101 @@ function Library:CreateWindow(cfg)
                     o = o or {}
                     local r = row((o.Height or 176) + (o.Toggle and 42 or 0), o.Name)
                     return buildVSlider(r, o)
+                end
+
+                -- Hero "now playing" widget: a spinning tape reel plus the current
+                -- track title and a little equaliser. `o` may supply IsPlaying()
+                -- -> bool and Title() -> string so it reacts to the music state.
+                function G:AddReel(o)
+                    o = o or {}
+                    local h = o.Height or 118
+                    local r = row(h, o.Name)
+                    local holder = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = r })
+
+                    local d = h - 20
+                    -- Round reel disc.
+                    local disc = New("Frame", {
+                        Size = UDim2.fromOffset(d, d), AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Theme.FrameInactive,
+                        BorderSizePixel = 0, ClipsDescendants = true, Parent = holder,
+                    }, { New("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+                    themedGradient({ Rotation = 120, Parent = disc }, function()
+                        return ColorSequence.new({
+                            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.20)),
+                            ColorSequenceKeypoint.new(1, Theme.FrameInactive:Lerp(Color3.new(0, 0, 0), 0.20)),
+                        })
+                    end)
+                    -- Accent ring (also joins the shared glow-pulse loop).
+                    local ring = Stroke(Theme.Accent, 0.10)
+                    ring.Thickness = 2
+                    ring.Parent = disc
+                    makeGlow(ring)
+                    table.insert(boxPulses, ring)
+
+                    -- Rotating part: three spokes and a hub, spun around the centre.
+                    local rotor = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = disc })
+                    for i = 0, 2 do
+                        New("Frame", {
+                            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                            Size = UDim2.fromOffset(math.floor(d * 0.72), 4), Rotation = i * 60,
+                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.30, BorderSizePixel = 0, Parent = rotor,
+                        }, { Corner(2) })
+                    end
+                    New("Frame", {
+                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        Size = UDim2.fromOffset(math.floor(d * 0.26), math.floor(d * 0.26)),
+                        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = rotor,
+                    }, { New("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+
+                    -- Right-hand readout: caption, track title and equaliser.
+                    local info = New("Frame", {
+                        Size = UDim2.new(1, -(d + 16), 1, 0), Position = UDim2.fromOffset(d + 16, 0),
+                        BackgroundTransparency = 1, Parent = holder,
+                    })
+                    Label({ Text = "NOW PLAYING", TextColor3 = Theme.TextDisabled, TextSize = 13,
+                        Font = Theme.FontBold, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 8), Parent = info })
+                    local titleLbl = Label({ Text = "Nothing selected", TextColor3 = Theme.Accent,
+                        TextSize = Theme.TextSize + 2, Font = Theme.FontBold,
+                        Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 26),
+                        TextTruncate = Enum.TextTruncate.AtEnd, Parent = info })
+                    local eq = New("Frame", { Size = UDim2.fromOffset(76, 24), Position = UDim2.fromOffset(0, 56),
+                        BackgroundTransparency = 1, Parent = info }, {
+                        New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
+                            VerticalAlignment = Enum.VerticalAlignment.Bottom, SortOrder = Enum.SortOrder.LayoutOrder,
+                            Padding = UDim.new(0, 5) }) })
+                    local bars = {}
+                    for i = 1, 7 do
+                        bars[i] = New("Frame", { Size = UDim2.new(0, 6, 0, 4), LayoutOrder = i,
+                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.20,
+                            BorderSizePixel = 0, Parent = eq }, { Corner(2) })
+                    end
+
+                    task.spawn(function()
+                        local angle, t = 0, 0
+                        while rotor.Parent do
+                            local dt = task.wait()
+                            local playing = o.IsPlaying and o.IsPlaying() or false
+                            t += dt
+                            angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
+                            rotor.Rotation = angle
+                            for i, bar in ipairs(bars) do
+                                local target = playing and (5 + math.abs(math.sin(t * 9 + i * 0.85)) * 22) or 3
+                                bar.Size = UDim2.new(0, 6, 0, target)
+                            end
+                        end
+                    end)
+                    task.spawn(function()
+                        local last
+                        while titleLbl.Parent do
+                            local txt = (o.Title and o.Title()) or ""
+                            if txt ~= last then
+                                last = txt
+                                titleLbl.Text = (txt ~= "" and txt or "Nothing selected")
+                            end
+                            task.wait(0.15)
+                        end
+                    end)
+                    return disc
                 end
 
                 return G

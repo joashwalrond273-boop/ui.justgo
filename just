@@ -531,11 +531,291 @@ local function buildBgmMenu(Sub)
     end })
 end
 
+-- ==== Built-in animation studio ========================================
+-- Search the Roblox catalog for animation bundles and wear the one you pick
+-- on your own character. As with the music player, both the backend and the
+-- menu that drives it live here in the library, so the host script does not
+-- have to carry them.
+local AssetService        = game:GetService("AssetService")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+
+local Anim = {
+    Results = {}, Selected = nil, SelectedName = nil,
+    Wearing = false, CurrentName = "None", Busy = false,
+    Backup = nil, SavedMap = nil, OnChange = nil,
+    Window = nil, Section = nil,
+}
+
+-- anim slot -> Animate folder name
+local ANIM_SLOT_FOLDER = {
+    idleanimation = "idle", walkanimation = "walk", runanimation = "run",
+    jumpanimation = "jump", fallanimation = "fall", climbanimation = "climb",
+    swimanimation = "swim", swimidleanimation = "swimidle",
+}
+-- anim slot -> HumanoidDescription property
+local ANIM_DESC_PROP = {
+    idleanimation = "IdleAnimation", walkanimation = "WalkAnimation", runanimation = "RunAnimation",
+    jumpanimation = "JumpAnimation", fallanimation = "FallAnimation", climbanimation = "ClimbAnimation",
+    swimanimation = "SwimAnimation", swimidleanimation = "SwimAnimation",
+}
+local ANIM_DESC_FOLDERS = {
+    IdleAnimation = { "idle" }, WalkAnimation = { "walk" }, RunAnimation = { "run" }, JumpAnimation = { "jump" },
+    FallAnimation = { "fall" }, ClimbAnimation = { "climb" }, SwimAnimation = { "swim", "swimidle" },
+}
+local ANIM_TYPE_ID = {
+    [48] = "climbanimation", [50] = "fallanimation", [51] = "idleanimation", [52] = "jumpanimation",
+    [53] = "runanimation", [54] = "swimanimation", [55] = "walkanimation",
+}
+
+local function animNorm(s) return (string.lower(tostring(s or "")):gsub("[%s_%-]", "")) end
+local function animToast(text) if Anim.Window then Anim.Window:Notify(text, "Animations") end end
+local function animFire() if Anim.OnChange then task.spawn(Anim.OnChange) end end
+
+-- Work out which anim slot an asset belongs to (numeric AssetType first, then
+-- the type name, then a name-substring fallback).
+local function animClassify(item)
+    local n = tonumber(item.AssetType)
+    if n and ANIM_TYPE_ID[n] then return ANIM_TYPE_ID[n] end
+    local lt = animNorm(item.AssetType)
+    if ANIM_SLOT_FOLDER[lt] then return lt end
+    local nm = string.lower(tostring(item.Name or ""))
+    if nm:find("swim") then return "swimanimation" end
+    if nm:find("idle") then return "idleanimation" end
+    if nm:find("walk") then return "walkanimation" end
+    if nm:find("run") then return "runanimation" end
+    if nm:find("jump") then return "jumpanimation" end
+    if nm:find("fall") then return "fallanimation" end
+    if nm:find("climb") then return "climbanimation" end
+    return nil
+end
+
+-- Pull the Animation objects out of an asset id (R15 dummy first, GetObjects fallback).
+local function fetchAnimTracks(assetId, slot)
+    local out = {}
+    local prop = ANIM_DESC_PROP[slot] or "IdleAnimation"
+    pcall(function()
+        local desc = Instance.new("HumanoidDescription")
+        desc[prop] = tonumber(assetId)
+        local dummy = Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        local animate = dummy:FindFirstChild("Animate")
+        if animate then
+            for _, folderName in ipairs(ANIM_DESC_FOLDERS[prop] or {}) do
+                local folder = animate:FindFirstChild(folderName)
+                if folder then
+                    for _, c in ipairs(folder:GetChildren()) do
+                        if c:IsA("Animation") and c.AnimationId ~= "" then out[#out + 1] = c:Clone() end
+                    end
+                end
+            end
+        end
+        dummy:Destroy()
+    end)
+    if #out == 0 then
+        pcall(function()
+            local objs = game:GetObjects("rbxassetid://" .. tostring(assetId))
+            if not objs or #objs == 0 then return end
+            local first = objs[1]
+            if first:IsA("Animation") then out[#out + 1] = first:Clone() end
+            for _, c in ipairs(first:GetDescendants()) do
+                if c:IsA("Animation") and c.AnimationId ~= "" then out[#out + 1] = c:Clone() end
+            end
+        end)
+    end
+    return out
+end
+
+function Anim:Search(keyword)
+    keyword = tostring(keyword or ""):match("^%s*(.-)%s*$")
+    if keyword == "" then animToast("Type something to search"); return end
+    if Anim.Busy then return end
+    Anim.Busy = true; animFire()
+    task.spawn(function()
+        local params = CatalogSearchParams.new()
+        pcall(function()
+            params.SearchKeyword = keyword
+            params.BundleTypes = { Enum.BundleType.Animations }
+            params.SortType = Enum.CatalogSortType.Relevance
+            params.Limit = 30
+        end)
+        local ok, pages = pcall(function() return AvatarEditorService:SearchCatalog(params) end)
+        local list = {}
+        if ok and pages then
+            local pok, page = pcall(function() return pages:GetCurrentPage() end)
+            if pok and page then
+                for _, e in ipairs(page) do
+                    if e.Id and e.Name then list[#list + 1] = { Id = tostring(e.Id), Name = tostring(e.Name) } end
+                end
+            end
+        end
+        Anim.Results = list
+        Anim.Busy = false
+        if #list == 0 then animToast(ok and "No animations found" or "Search failed") end
+        animFire()
+    end)
+end
+
+function Anim:SelectResult(sel)
+    if not sel then return end
+    local id = tostring(sel):match("%((%d+)%)")
+    if not id then return end
+    Anim.Selected = id
+    Anim.SelectedName = nil
+    for _, r in ipairs(Anim.Results) do
+        if r.Id == id then Anim.SelectedName = r.Name; break end
+    end
+end
+
+-- Install a slot map (slot -> { {Name=,AnimationId=}, ... }) onto a character,
+-- remembering the original folders once so Stop() can restore them.
+local function installAnim(char, map)
+    local animate = char:FindFirstChild("Animate") or char:WaitForChild("Animate", 5)
+    local human = char:FindFirstChildOfClass("Humanoid")
+    if not animate or not human then return false end
+    if not Anim.Backup then
+        Anim.Backup = {}
+        for slot, folderName in pairs(ANIM_SLOT_FOLDER) do
+            local folder = animate:FindFirstChild(folderName)
+            if folder then
+                local list = {}
+                for _, o in ipairs(folder:GetChildren()) do
+                    if o:IsA("Animation") then list[#list + 1] = { Name = o.Name, AnimationId = o.AnimationId } end
+                end
+                Anim.Backup[slot] = list
+            end
+        end
+    end
+    for _, tr in ipairs(human:GetPlayingAnimationTracks()) do pcall(function() tr:Stop(0) end) end
+    animate.Disabled = true
+    for slot, list in pairs(map) do
+        local folder = animate:FindFirstChild(ANIM_SLOT_FOLDER[slot])
+        if folder then
+            for _, o in ipairs(folder:GetChildren()) do if o:IsA("Animation") then o:Destroy() end end
+            for _, a in ipairs(list) do
+                local na = Instance.new("Animation")
+                na.Name = a.Name; na.AnimationId = a.AnimationId; na.Parent = folder
+            end
+        end
+    end
+    task.wait(0.05)
+    animate.Disabled = false
+    return true
+end
+
+function Anim:UseSelected()
+    if Anim.Busy then return end
+    if not Anim.Selected then animToast("Pick a result first"); return end
+    local id, name = Anim.Selected, Anim.SelectedName or Anim.Selected
+    Anim.Busy = true; animFire()
+    task.spawn(function()
+        local details
+        local ok = pcall(function() details = AssetService:GetBundleDetailsAsync(tonumber(id)) end)
+        if not ok or type(details) ~= "table" or type(details.Items) ~= "table" then
+            Anim.Busy = false; animFire(); animToast("Couldn't load that bundle"); return
+        end
+        local map = {}
+        for _, it in ipairs(details.Items) do
+            local slot = animClassify(it)
+            if slot then
+                local tracks = fetchAnimTracks(it.Id, slot)
+                if #tracks > 0 then
+                    local list = {}
+                    for _, a in ipairs(tracks) do list[#list + 1] = { Name = a.Name, AnimationId = a.AnimationId } end
+                    map[slot] = list
+                end
+            end
+        end
+        local char = LocalPlayer.Character
+        local applied = char and installAnim(char, map)
+        Anim.SavedMap = map
+        Anim.Wearing = true
+        Anim.CurrentName = name
+        Anim.Busy = false
+        animFire()
+        animToast(applied and ("Wearing " .. name) or "Couldn't equip that bundle")
+    end)
+end
+
+function Anim:Stop()
+    local char = LocalPlayer.Character
+    local human = char and char:FindFirstChildOfClass("Humanoid")
+    local animate = char and char:FindFirstChild("Animate")
+    if human then for _, tr in ipairs(human:GetPlayingAnimationTracks()) do pcall(function() tr:Stop(0) end) end end
+    if animate then
+        animate.Disabled = true
+        if Anim.Backup then
+            for slot, list in pairs(Anim.Backup) do
+                local folder = animate:FindFirstChild(ANIM_SLOT_FOLDER[slot])
+                if folder then
+                    for _, o in ipairs(folder:GetChildren()) do if o:IsA("Animation") then o:Destroy() end end
+                    for _, a in ipairs(list) do
+                        local na = Instance.new("Animation")
+                        na.Name = a.Name; na.AnimationId = a.AnimationId; na.Parent = folder
+                    end
+                end
+            end
+        end
+        task.wait(0.05)
+        animate.Disabled = false
+    end
+    Anim.Backup = nil
+    Anim.Wearing = false
+    Anim.CurrentName = "None"
+    animFire()
+    animToast("Animations restored")
+end
+
+-- Keep the worn animation after a respawn.
+if LocalPlayer then
+    LocalPlayer.CharacterAdded:Connect(function(char)
+        Anim.Backup = nil
+        if Anim.Wearing and Anim.SavedMap then
+            task.wait(0.5)
+            installAnim(char, Anim.SavedMap)
+        end
+    end)
+end
+
+-- Expose the studio (and the section it builds) to the host script.
+Library.Anim = Anim
+
+-- Build the animation menu into `Sub`. One un-named panel: the reel on top,
+-- the search bar, the results list and the use / stop buttons.
+local function buildAnimMenu(Sub)
+    if not Sub or not Sub.AddGroup then return end
+    Anim.Section = Sub
+
+    local g = Sub:AddGroup(nil, nil, "Right", 0)
+
+    g:AddReel({
+        Height = 118,
+        Caption = "NOW WEARING",
+        EmptyText = "Nothing equipped",
+        IsPlaying = function() return Anim.Wearing end,
+        Title = function() return Anim.CurrentName end,
+    })
+
+    local query = g:AddInput({ Name = "Search", Placeholder = "idle, dance, zombie...", Flag = "anim_query" })
+    g:AddButton({ Name = "Search Animations", Callback = function()
+        Anim:Search(query and query:Get())
+    end })
+    local results = g:AddDropdown({ Name = "Results", Items = {}, Flag = "anim_result",
+        Callback = function(sel) Anim:SelectResult(sel) end })
+    g:AddButton({ Name = "Use Selected", Callback = function() Anim:UseSelected() end })
+    g:AddButton({ Name = "Stop", Callback = function() Anim:Stop() end })
+
+    Anim.OnChange = function()
+        local items = {}
+        for i, r in ipairs(Anim.Results) do items[i] = r.Name .. " (" .. r.Id .. ")" end
+        pcall(function() results:Refresh(items) end)
+    end
+end
+
 function Library:CreateWindow(cfg)
     cfg = cfg or {}
     local Window = { Tabs = {}, CurrentTab = nil }
-    -- Let the built-in music player raise toasts on this window.
+    -- Let the built-in music player and animation studio raise toasts here.
     BGM.Window = Window
+    Anim.Window = Window
 
     local gui = New("ScreenGui", {
         Name = "NeverloseUI",
@@ -2708,9 +2988,9 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.new(1, -(d + 16), 1, 0), Position = UDim2.fromOffset(d + 16, 0),
                         BackgroundTransparency = 1, Parent = holder,
                     })
-                    Label({ Text = "NOW PLAYING", TextColor3 = Theme.TextDisabled, TextSize = 13,
+                    Label({ Text = o.Caption or "NOW PLAYING", TextColor3 = Theme.TextDisabled, TextSize = 13,
                         Font = Theme.FontBold, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 8), Parent = info })
-                    local titleLbl = Label({ Text = "Nothing selected", TextColor3 = Theme.Accent,
+                    local titleLbl = Label({ Text = o.EmptyText or "Nothing selected", TextColor3 = Theme.Accent,
                         TextSize = Theme.TextSize + 2, Font = Theme.FontBold,
                         Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 26),
                         TextTruncate = Enum.TextTruncate.AtEnd, Parent = info })
@@ -2746,7 +3026,7 @@ function Library:CreateWindow(cfg)
                             local txt = (o.Title and o.Title()) or ""
                             if txt ~= last then
                                 last = txt
-                                titleLbl.Text = (txt ~= "" and txt or "Nothing selected")
+                                titleLbl.Text = (txt ~= "" and txt or (o.EmptyText or "Nothing selected"))
                             end
                             task.wait(0.15)
                         end
@@ -2992,11 +3272,14 @@ function Library:CreateWindow(cfg)
             layoutSubs()
             if Window.CurrentTab == Tab and not Tab.Current then Sub:Select() end
             -- The library ships a ready-made "Misc" section. It is dropped in
-            -- right after the "Interactions" section so the music player sits
-            -- beside it, without the host script having to build anything.
+            -- right after the "Interactions" section so the music player and the
+            -- animation studio sit beside each other, without the host script
+            -- having to build anything.
             if not Tab._miscAdded and string.lower(tostring(sname)) == "interactions" then
                 Tab._miscAdded = true
-                buildBgmMenu(Tab:AddSubtab("Misc"))
+                local miscSub = Tab:AddSubtab("Misc")
+                buildBgmMenu(miscSub)
+                buildAnimMenu(miscSub)
             end
             return Sub
         end

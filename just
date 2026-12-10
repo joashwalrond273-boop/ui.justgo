@@ -3530,14 +3530,14 @@ local function buildESP(Window, Tab, IconSet)
 
     local function destroyDrawings(entry)
         local function kill(o) if o then pcall(function() o:Destroy() end) end end
-        kill(entry.box); kill(entry.boxFill); kill(entry.tracer)
+        kill(entry.box); kill(entry.tracer)
         kill(entry.dot); kill(entry.hbBg); kill(entry.hbFill)
         if entry.corners then for _, l in ipairs(entry.corners) do kill(l) end end
     end
     local function hideDrawings(entry)
         if not entry then return end
         local function off(o) if o and o.Visible then o.Visible = false end end
-        off(entry.box); off(entry.boxFill); off(entry.tracer)
+        off(entry.box); off(entry.tracer)
         off(entry.dot); off(entry.hbBg); off(entry.hbFill)
         if entry.corners then for _, l in ipairs(entry.corners) do off(l) end end
     end
@@ -3687,19 +3687,18 @@ local function buildESP(Window, Tab, IconSet)
         end
     end
 
-    -- Drawing pass: box, filled box, corner box, tracers, dots and the health
-    -- bar. Viewport projection only, so it runs on its own ~30fps loop and
+    -- Drawing pass: box, corner box, tracers, dots and the health bar.
+    -- Viewport projection only, so it runs on its own ~30fps loop and
     -- does nothing while every drawing option is off.
     local espDrawPrev = 0
     local function updateESPDrawings()
         if not hasDrawing then return end
         local wantBox    = flagVal("esp_box") == true
-        local wantFill   = flagVal("esp_box_fill") == true
         local wantCorner = flagVal("esp_corner") == true
         local wantTracer = flagVal("esp_tracer") == true
         local wantDot    = flagVal("esp_dot") == true
         local wantHealth = flagVal("esp_health") == true
-        local anyOn = wantBox or wantFill or wantCorner or wantTracer or wantDot or wantHealth
+        local anyOn = wantBox or wantCorner or wantTracer or wantDot or wantHealth
         if not anyOn or flagVal("esp_player") ~= true then
             for _, entry in pairs(espObjects) do hideDrawings(entry) end
             return
@@ -3717,7 +3716,6 @@ local function buildESP(Window, Tab, IconSet)
         local thick = flagVal("esp_box_thick") or 1
 
         local boxColor    = flagColor("esp_box_col", Color3.fromRGB(255, 255, 255))
-        local fillColor   = flagColor("esp_box_fill_col", Color3.fromRGB(255, 255, 255))
         local cornerColor = flagColor("esp_corner_col", Color3.fromRGB(255, 255, 255))
         local tracerColor = flagColor("esp_tracer_col", Color3.fromRGB(255, 0, 0))
         local dotColor    = flagColor("esp_dot_col", Color3.fromRGB(255, 0, 0))
@@ -3750,18 +3748,6 @@ local function buildESP(Window, Tab, IconSet)
                                 box.Visible = true
                             end
                         elseif entry.box and entry.box.Visible then entry.box.Visible = false end
-
-                        -- Filled box
-                        if wantFill then
-                            if not entry.boxFill then entry.boxFill = newSquare(fillColor, true, 0.65) end
-                            local fb = entry.boxFill
-                            if fb then
-                                fb.Size = Vector2.new(width, height)
-                                fb.Position = Vector2.new(leftX, topY)
-                                fb.Color = fillColor
-                                fb.Visible = true
-                            end
-                        elseif entry.boxFill and entry.boxFill.Visible then entry.boxFill.Visible = false end
 
                         -- Corner box
                         if wantCorner then
@@ -4839,9 +4825,6 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then updateAllESP() end end })
     espG:AddCheckbox({ Name = "Box ESP", Flag = "esp_box", Notify = false,
         Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_box_col",
-        Callback = function(v) if ready then updateESPDrawings() end end })
-    espG:AddCheckbox({ Name = "Filled Box", Flag = "esp_box_fill", Notify = false,
-        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_box_fill_col",
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Corner Box", Flag = "esp_corner", Notify = false,
         Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_corner_col",

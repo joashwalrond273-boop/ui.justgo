@@ -294,9 +294,184 @@ end
 local Library = { Flags = {}, Icons = Icons, Theme = Theme, FONT_LIST = FONT_LIST, ToggleKey = Enum.KeyCode.Insert }
 Library.__index = Library
 
+-- ==== Built-in background-music player =================================
+-- A small, self-contained music player that ships with the UI. Both the
+-- backend and the menu that drives it live here in the library, so the
+-- script that builds the rest of the menu does not have to carry it.
+local SoundService = game:GetService("SoundService")
+local HttpService  = game:GetService("HttpService")
+
+local BGM = {
+    Volume = 1, Pitch = 1,
+    IsPlaying = false,
+    CurrentId = nil, CurrentTitle = "None",
+    Folder = "NeverloseUI",
+    File = "NeverloseUI/BGM.json",
+    Tracks = {},            -- ordered { { id = "123", Title = "name" }, ... }
+    Presets = {},           -- ids that are locked (cannot be deleted)
+    Window = nil,           -- set by CreateWindow so we can fire toasts
+}
+
+local bgmSound = Instance.new("Sound")
+bgmSound.Name = "NeverloseBGM"
+bgmSound.Looped = true
+bgmSound.Volume = BGM.Volume
+bgmSound.PlaybackSpeed = BGM.Pitch
+bgmSound.Parent = SoundService
+
+function BGM:Has(id)
+    id = tostring(id or "")
+    for _, t in ipairs(BGM.Tracks) do if t.id == id then return true end end
+    return false
+end
+
+function BGM:Add(id, title)
+    id = tostring(id or ""):match("%d+") or ""
+    title = tostring(title or "")
+    if id == "" or title == "" then return false, "id and title are required" end
+    if BGM:Has(id) then return false, "already in the list" end
+    table.insert(BGM.Tracks, { id = id, Title = title })
+    return true
+end
+
+function BGM:Remove(id)
+    id = tostring(id or "")
+    for _, p in ipairs(BGM.Presets) do if tostring(p) == id then return false, "presets cannot be deleted" end end
+    for i, t in ipairs(BGM.Tracks) do
+        if t.id == id then
+            table.remove(BGM.Tracks, i)
+            if BGM.CurrentId == id then BGM.CurrentId, BGM.CurrentTitle = nil, "None" end
+            return true
+        end
+    end
+    return false, "not found"
+end
+
+function BGM:Titles()
+    local out = {}
+    for i, t in ipairs(BGM.Tracks) do out[i] = t.Title .. " (" .. t.id .. ")" end
+    return out
+end
+
+function BGM:SetTrack(id)
+    id = tostring(id or "")
+    for _, t in ipairs(BGM.Tracks) do
+        if t.id == id then BGM.CurrentId, BGM.CurrentTitle = t.id, t.Title; return true end
+    end
+    return false
+end
+
+function BGM:Play()
+    if not BGM.CurrentId then return false end
+    bgmSound.SoundId = "rbxassetid://" .. BGM.CurrentId
+    bgmSound:Play()
+    BGM.IsPlaying = true
+    return true
+end
+
+function BGM:Stop()
+    bgmSound:Stop()
+    BGM.IsPlaying = false
+end
+
+function BGM:Toggle(on)
+    if on == nil then on = not BGM.IsPlaying end
+    if on then BGM:Play() else BGM:Stop() end
+    return BGM.IsPlaying
+end
+
+function BGM:SetVolume(v) BGM.Volume = v; bgmSound.Volume = v end
+function BGM:SetPitch(v) BGM.Pitch = v; bgmSound.PlaybackSpeed = v end
+
+function BGM:Save()
+    return (pcall(function()
+        if isfolder and not isfolder(BGM.Folder) then makefolder(BGM.Folder) end
+        writefile(BGM.File, HttpService:JSONEncode({
+            Volume = BGM.Volume, Pitch = BGM.Pitch,
+            CurrentId = BGM.CurrentId, Tracks = BGM.Tracks,
+        }))
+    end))
+end
+
+function BGM:Load()
+    local ok, data = pcall(function()
+        if not (isfile and isfile(BGM.File)) then error("no saved file") end
+        return HttpService:JSONDecode(readfile(BGM.File))
+    end)
+    if not ok or type(data) ~= "table" then return false end
+    if type(data.Tracks) == "table" then BGM.Tracks = data.Tracks end
+    if tonumber(data.Volume) then BGM.Volume = tonumber(data.Volume); bgmSound.Volume = BGM.Volume end
+    if tonumber(data.Pitch) then BGM.Pitch = tonumber(data.Pitch); bgmSound.PlaybackSpeed = BGM.Pitch end
+    if data.CurrentId then BGM:SetTrack(data.CurrentId) end
+    return true
+end
+
+-- Pull in any previously saved library on startup (tracks + volume/pitch).
+BGM:Load()
+
+-- Build the music-player menu into `Sub` (a section / subtab handle).
+local function buildBgmMenu(Sub)
+    if not Sub or not Sub.AddGroup then return end
+    local function toast(text) if BGM.Window then BGM.Window:Notify(text, "BGM") end end
+
+    -- Left column: transport + audio settings.
+    local player = Sub:AddGroup("Music Player", Icons.feather, "Left", 0)
+    player:AddCheckbox({
+        Name = "Play Music", Default = BGM.IsPlaying, Flag = "bgm_play", Notify = false,
+        Callback = function(v)
+            BGM:Toggle(v)
+            toast(v and ("Playing " .. BGM.CurrentTitle) or "Music stopped")
+        end,
+    })
+    player:AddSlider({ Name = "Volume", Min = 0, Max = 5, Default = BGM.Volume, Decimals = 1, Flag = "bgm_volume",
+        Callback = function(v) BGM:SetVolume(v) end })
+    player:AddSlider({ Name = "Pitch", Min = 0.5, Max = 2, Default = BGM.Pitch, Decimals = 2, Flag = "bgm_pitch",
+        Callback = function(v) BGM:SetPitch(v) end })
+
+    local save = Sub:AddGroup("Save / Load", nil, "Left", 0)
+    save:AddButton({ Name = "Save BGM", Callback = function()
+        toast(BGM:Save() and "Music settings saved" or "Failed to save")
+    end })
+    save:AddButton({ Name = "Reload BGM", Callback = function()
+        toast(BGM:Load() and ("Loaded - " .. BGM.CurrentTitle) or "No saved settings")
+    end })
+
+    -- Right column: pick / add / remove tracks.
+    local pick = Sub:AddGroup("Music Selection", Icons.pallet, "Right", 0)
+    local idBox    = pick:AddInput({ Name = "New Music ID", Placeholder = "128586477335903", Flag = "bgm_new_id" })
+    local titleBox = pick:AddInput({ Name = "Music Title", Placeholder = "insanely cool music", Flag = "bgm_new_title" })
+    local dropdown
+    pick:AddButton({ Name = "Add Music", Callback = function()
+        local ok, err = BGM:Add(idBox and idBox:Get(), titleBox and titleBox:Get())
+        if ok then
+            if dropdown then dropdown:Refresh(BGM:Titles()) end
+            if idBox then idBox:Set("") end
+            if titleBox then titleBox:Set("") end
+        end
+        toast(ok and "Music added" or tostring(err))
+    end })
+    dropdown = pick:AddDropdown({
+        Name = "Select Music", Items = BGM:Titles(), Flag = "bgm_track",
+        Default = BGM.CurrentId and (BGM.CurrentTitle .. " (" .. BGM.CurrentId .. ")") or nil,
+        Callback = function(sel)
+            local id = tostring(sel or ""):match("%((%d+)%)")
+            if id and BGM:SetTrack(id) and BGM.IsPlaying then BGM:Play() end
+        end,
+    })
+    pick:AddButton({ Name = "Delete Selected", Callback = function()
+        local id = tostring(dropdown and dropdown:Get() or ""):match("%((%d+)%)")
+        local ok, err = false, "nothing selected"
+        if id then ok, err = BGM:Remove(id) end
+        if ok and dropdown then dropdown:Refresh(BGM:Titles()) end
+        toast(ok and "Music deleted" or tostring(err))
+    end })
+end
+
 function Library:CreateWindow(cfg)
     cfg = cfg or {}
     local Window = { Tabs = {}, CurrentTab = nil }
+    -- Let the built-in music player raise toasts on this window.
+    BGM.Window = Window
 
     local gui = New("ScreenGui", {
         Name = "NeverloseUI",
@@ -2657,6 +2832,13 @@ function Library:CreateWindow(cfg)
             table.insert(Tab.Subtabs, Sub)
             layoutSubs()
             if Window.CurrentTab == Tab and not Tab.Current then Sub:Select() end
+            -- The library ships a ready-made "Misc" section. It is dropped in
+            -- right after the "Interactions" section so the music player sits
+            -- beside it, without the host script having to build anything.
+            if not Tab._miscAdded and string.lower(tostring(sname)) == "interactions" then
+                Tab._miscAdded = true
+                buildBgmMenu(Tab:AddSubtab("Misc"))
+            end
             return Sub
         end
 

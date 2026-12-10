@@ -3271,11 +3271,11 @@ function Library:CreateWindow(cfg)
             table.insert(Tab.Subtabs, Sub)
             layoutSubs()
             if Window.CurrentTab == Tab and not Tab.Current then Sub:Select() end
-            -- The library ships a ready-made "Misc" section. It is dropped in
-            -- right after the "Interactions" section so the music player and the
-            -- animation studio sit beside each other, without the host script
+            -- The library ships a ready-made "Misc" section (the music player and
+            -- the animation studio). It is dropped in right after the "Settings"
+            -- section so it sits ahead of "Interactions", without the host script
             -- having to build anything.
-            if not Tab._miscAdded and string.lower(tostring(sname)) == "interactions" then
+            if not Tab._miscAdded and string.lower(tostring(sname)) == "settings" then
                 Tab._miscAdded = true
                 local miscSub = Tab:AddSubtab("Misc")
                 buildBgmMenu(miscSub)

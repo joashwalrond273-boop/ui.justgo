@@ -3386,4 +3386,1564 @@ function Library:CreateWindow(cfg)
 end
 
 
+-- ==== Built-in ESP (Player / Environment / Performance) =================
+-- Ported out of the host script so the whole ESP feature ships with the UI
+-- library. The host builds the "ESP" tab and hands it to Library.BuildESP,
+-- which fills it in and wires up the render + world logic.
+local ESP = {}
+Library.ESP = ESP
+
+local function buildESP(Window, Tab, IconSet)
+    IconSet = IconSet or Icons
+    local Lighting        = game:GetService("Lighting")
+    local TeleportService = game:GetService("TeleportService")
+    local HttpService     = game:GetService("HttpService")
+
+    -- Callbacks stay inert until the whole UI exists; the element
+    -- constructors fire Set() (and therefore Callback) while building.
+    local ready = false
+
+    -- ---------- one Heartbeat loop shared by every ESP sub-feature ----------
+    local ESP_subs, ESP_loop, ESP_sid = {}, nil, 0
+    local function LoopConnect(fn)
+        ESP_sid += 1
+        local id = ESP_sid
+        ESP_subs[id] = fn
+        if not ESP_loop then
+            ESP_loop = RunService.Heartbeat:Connect(function(dt)
+                for _, sub in pairs(ESP_subs) do if sub then sub(dt) end end
+            end)
+        end
+        return {
+            Disconnect = function()
+                ESP_subs[id] = nil
+                if next(ESP_subs) == nil and ESP_loop then
+                    ESP_loop:Disconnect(); ESP_loop = nil
+                end
+            end,
+        }
+    end
+
+    -- ---------- connections ----------
+    local Connections = {}
+    local function track(name, connection) Connections[name] = connection end
+    local function disconnect(name)
+        if Connections[name] then Connections[name]:Disconnect(); Connections[name] = nil end
+    end
+
+    local function getRootPart()
+        local char = LocalPlayer.Character
+        return char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+    end
+    local function flagVal(n) return Library.Flags[n] end
+    local function flagColor(n, def)
+        local v = Library.Flags[n]
+        if typeof(v) == "Color3" then return v end
+        return def
+    end
+    local function toast(text, title) pcall(function() Window:Notify(text, title) end) end
+
+    -- ---------- shared player list ----------
+    local PlayerList = {}
+    local function refreshPlayerList()
+        local list = {}
+        local players = Players:GetPlayers()
+        for i = 1, #players do list[i] = players[i] end
+        PlayerList = list
+    end
+
+    -- ---------- ESP folder (holds the billboards) ----------
+    local espFolder
+    local function getESPFolder()
+        if espFolder and espFolder.Parent then return espFolder end
+        local parent
+        if typeof(gethui) == "function" then
+            local ok, hui = pcall(gethui)
+            if ok and hui then parent = hui end
+        end
+        if not parent and typeof(CoreGui) == "Instance" then parent = CoreGui end
+        if not parent then
+            local ok, core = pcall(function() return game:GetService("CoreGui") end)
+            if ok and core then parent = core end
+        end
+        if not parent then parent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or workspace end
+        local folder = Instance.new("Folder")
+        folder.Name = "NEVERLOSE_ESP"
+        folder.Parent = parent
+        espFolder = folder
+        return folder
+    end
+
+    -- ---------- Player ESP (lightweight) ----------
+    -- One BillboardGui per player holds the name (and an optional distance)
+    -- label. The Drawing-based overlays (box / filled / corners / tracers /
+    -- dots / health bar) live on their own throttled loop and cost nothing
+    -- while their option is off.
+    local ESP_FONT = Enum.Font.Jura        -- ESP font (matches the menu); swap freely
+    local ESP_NAME_SIZE = 13
+    local ESP_DIST_SIZE = 12
+
+    local espObjects = {}
+    local espCharCons = {}
+    local hasDrawing = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
+
+    local function newSquare(color, filled, transparency)
+        if not hasDrawing then return nil end
+        local o
+        local ok = pcall(function()
+            o = Drawing.new("Square")
+            o.Thickness = 1
+            o.Filled = filled == true
+            o.Transparency = transparency or 1
+            o.Visible = false
+            o.Color = color or Color3.fromRGB(255, 255, 255)
+        end)
+        return ok and o or nil
+    end
+    local function newLine(color)
+        if not hasDrawing then return nil end
+        local o
+        local ok = pcall(function()
+            o = Drawing.new("Line")
+            o.Thickness = 1
+            o.Transparency = 1
+            o.Visible = false
+            o.Color = color or Color3.fromRGB(255, 255, 255)
+        end)
+        return ok and o or nil
+    end
+    local function newCircle(color)
+        if not hasDrawing then return nil end
+        local o
+        local ok = pcall(function()
+            o = Drawing.new("Circle")
+            o.Thickness = 1
+            o.NumSides = 24
+            o.Radius = 4
+            o.Filled = true
+            o.Transparency = 1
+            o.Visible = false
+            o.Color = color or Color3.fromRGB(255, 255, 255)
+        end)
+        return ok and o or nil
+    end
+
+    local function destroyDrawings(entry)
+        local function kill(o) if o then pcall(function() o:Destroy() end) end end
+        kill(entry.box); kill(entry.boxFill); kill(entry.tracer)
+        kill(entry.dot); kill(entry.hbBg); kill(entry.hbFill)
+        if entry.corners then for _, l in ipairs(entry.corners) do kill(l) end end
+    end
+    local function hideDrawings(entry)
+        if not entry then return end
+        local function off(o) if o and o.Visible then o.Visible = false end end
+        off(entry.box); off(entry.boxFill); off(entry.tracer)
+        off(entry.dot); off(entry.hbBg); off(entry.hbFill)
+        if entry.corners then for _, l in ipairs(entry.corners) do off(l) end end
+    end
+
+    local function removePlayerESP(player)
+        local entry = espObjects[player]
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            destroyDrawings(entry)
+            espObjects[player] = nil
+        end
+        local con = espCharCons[player]
+        if con then pcall(function() con:Disconnect() end); espCharCons[player] = nil end
+    end
+
+    local function clearESP()
+        for player in pairs(espObjects) do removePlayerESP(player) end
+        for player, con in pairs(espCharCons) do
+            pcall(function() con:Disconnect() end)
+            espCharCons[player] = nil
+        end
+        table.clear(espObjects)
+        if espFolder then pcall(function() espFolder:ClearAllChildren() end) end
+    end
+
+    -- Build the name/distance billboard for a player. The engine hides the
+    -- billboard on its own once the player is past MaxDistance, so the update
+    -- loop never projects to the screen or touches far-away players.
+    local function getOrCreateESP(player)
+        if player == LocalPlayer then return nil end
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 then
+            local entry = espObjects[player]
+            if entry then
+                if entry.billboard then entry.billboard.Enabled = false end
+                hideDrawings(entry)
+            end
+            return nil
+        end
+
+        local entry = espObjects[player]
+        if entry and entry.character == character then
+            entry.root = root
+            entry.hum = hum
+            if entry.billboard and entry.billboard.Adornee ~= root then entry.billboard.Adornee = root end
+            return entry
+        end
+
+        -- First sighting, or the player respawned: (re)build clean.
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            destroyDrawings(entry)
+        end
+
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_Billboard"
+        billboard.Size = UDim2.fromOffset(150, 30)
+        billboard.StudsOffset = Vector3.new(0, 3.2, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.MaxDistance = flagVal("esp_maxdist") or 500
+        billboard.Enabled = flagVal("esp_player") == true
+        billboard.Parent = getESPFolder()
+
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Name = "NameLabel"
+        nameLabel.Size = UDim2.new(1, 0, 0, 16)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.TextColor3 = flagColor("esp_player_col", Color3.fromRGB(255, 255, 255))
+        nameLabel.TextStrokeTransparency = 0.2
+        nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        nameLabel.Font = ESP_FONT
+        nameLabel.TextSize = ESP_NAME_SIZE
+        nameLabel.Text = player.Name
+        nameLabel.Parent = billboard
+
+        local distLabel = Instance.new("TextLabel")
+        distLabel.Name = "DistLabel"
+        distLabel.Size = UDim2.new(1, 0, 0, 14)
+        distLabel.Position = UDim2.new(0, 0, 0, 16)
+        distLabel.BackgroundTransparency = 1
+        distLabel.TextColor3 = flagColor("esp_dist_col", Color3.fromRGB(255, 255, 255))
+        distLabel.TextStrokeTransparency = 0.3
+        distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        distLabel.Font = ESP_FONT
+        distLabel.TextSize = ESP_DIST_SIZE
+        distLabel.Text = ""
+        distLabel.Visible = flagVal("esp_dist") == true
+        distLabel.Parent = billboard
+
+        entry = {
+            player = player, character = character, root = root, hum = hum,
+            billboard = billboard, nameLabel = nameLabel, distLabel = distLabel,
+            lastDist = -1,
+        }
+        espObjects[player] = entry
+        return entry
+    end
+
+    -- Label pass: refresh name colour, distance text and MaxDistance ~10x a sec.
+    local espLabelPrev = 0
+    local function updateAllESP()
+        if flagVal("esp_player") ~= true then return end
+        local now = tick()
+        if now - espLabelPrev < 0.1 then return end
+        espLabelPrev = now
+
+        local myRoot = getRootPart()
+        local myPos = myRoot and myRoot.Position
+        local maxDist = flagVal("esp_maxdist") or 500
+        local showDist = flagVal("esp_dist") == true
+        local pColor = flagColor("esp_player_col", Color3.fromRGB(255, 255, 255))
+        local dColor = flagColor("esp_dist_col", Color3.fromRGB(255, 255, 255))
+
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer then
+                local entry = espObjects[player]
+                if entry and entry.billboard and entry.root and entry.root.Parent then
+                    local billboard = entry.billboard
+                    if not billboard.Enabled then billboard.Enabled = true end
+                    if billboard.MaxDistance ~= maxDist then billboard.MaxDistance = maxDist end
+
+                    local nameLabel = entry.nameLabel
+                    if nameLabel then
+                        if nameLabel.TextColor3 ~= pColor then nameLabel.TextColor3 = pColor end
+                        if nameLabel.Text ~= player.Name then nameLabel.Text = player.Name end
+                    end
+
+                    local distLabel = entry.distLabel
+                    if distLabel then
+                        if showDist then
+                            local dist = myPos and math.floor((myPos - entry.root.Position).Magnitude) or 0
+                            if entry.lastDist ~= dist then
+                                entry.lastDist = dist
+                                distLabel.Text = dist .. "m"
+                            end
+                            if not distLabel.Visible then distLabel.Visible = true end
+                            if distLabel.TextColor3 ~= dColor then distLabel.TextColor3 = dColor end
+                        elseif distLabel.Visible then
+                            distLabel.Visible = false
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Drawing pass: box, filled box, corner box, tracers, dots and the health
+    -- bar. Viewport projection only, so it runs on its own ~30fps loop and
+    -- does nothing while every drawing option is off.
+    local espDrawPrev = 0
+    local function updateESPDrawings()
+        if not hasDrawing then return end
+        local wantBox    = flagVal("esp_box") == true
+        local wantFill   = flagVal("esp_box_fill") == true
+        local wantCorner = flagVal("esp_corner") == true
+        local wantTracer = flagVal("esp_tracer") == true
+        local wantDot    = flagVal("esp_dot") == true
+        local wantHealth = flagVal("esp_health") == true
+        local anyOn = wantBox or wantFill or wantCorner or wantTracer or wantDot or wantHealth
+        if not anyOn or flagVal("esp_player") ~= true then
+            for _, entry in pairs(espObjects) do hideDrawings(entry) end
+            return
+        end
+        local now = tick()
+        if now - espDrawPrev < 0.03 then return end
+        espDrawPrev = now
+
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local viewport = cam.ViewportSize
+        local myRoot = getRootPart()
+        local myPos = myRoot and myRoot.Position
+        local maxDist = flagVal("esp_maxdist") or 500
+        local thick = flagVal("esp_box_thick") or 1
+
+        local boxColor    = flagColor("esp_box_col", Color3.fromRGB(255, 255, 255))
+        local fillColor   = flagColor("esp_box_fill_col", Color3.fromRGB(255, 255, 255))
+        local cornerColor = flagColor("esp_corner_col", Color3.fromRGB(255, 255, 255))
+        local tracerColor = flagColor("esp_tracer_col", Color3.fromRGB(255, 0, 0))
+        local dotColor    = flagColor("esp_dot_col", Color3.fromRGB(255, 0, 0))
+        local healthColor = flagColor("esp_health_col", Color3.fromRGB(0, 255, 0))
+
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer then
+                local entry = espObjects[player]
+                if entry and entry.root and entry.root.Parent then
+                    local inRange = (not myPos) or (myPos - entry.root.Position).Magnitude <= maxDist
+                    local head = entry.character and entry.character:FindFirstChild("Head")
+                    local hum = entry.hum
+                    local rootScreen, onScreen = cam:WorldToViewportPoint(entry.root.Position)
+                    if inRange and onScreen and head then
+                        local topY = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)).Y
+                        local legY = cam:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0)).Y
+                        local height = math.abs(topY - legY)
+                        local width = height * 0.6
+                        local leftX = rootScreen.X - width / 2
+
+                        -- Box
+                        if wantBox then
+                            if not entry.box then entry.box = newSquare(boxColor, false, 1) end
+                            local box = entry.box
+                            if box then
+                                box.Size = Vector2.new(width, height)
+                                box.Position = Vector2.new(leftX, topY)
+                                box.Color = boxColor
+                                box.Thickness = thick
+                                box.Visible = true
+                            end
+                        elseif entry.box and entry.box.Visible then entry.box.Visible = false end
+
+                        -- Filled box
+                        if wantFill then
+                            if not entry.boxFill then entry.boxFill = newSquare(fillColor, true, 0.65) end
+                            local fb = entry.boxFill
+                            if fb then
+                                fb.Size = Vector2.new(width, height)
+                                fb.Position = Vector2.new(leftX, topY)
+                                fb.Color = fillColor
+                                fb.Visible = true
+                            end
+                        elseif entry.boxFill and entry.boxFill.Visible then entry.boxFill.Visible = false end
+
+                        -- Corner box
+                        if wantCorner then
+                            if not entry.corners then
+                                local t = {}
+                                for i = 1, 8 do t[i] = newLine(cornerColor) end
+                                entry.corners = t
+                            end
+                            local c = entry.corners
+                            local seg = math.max(math.min(width, height) * 0.25, 6)
+                            local x1, y1 = leftX, topY
+                            local x2, y2 = leftX + width, topY + height
+                            c[1].From = Vector2.new(x1, y1); c[1].To = Vector2.new(x1 + seg, y1)
+                            c[2].From = Vector2.new(x1, y1); c[2].To = Vector2.new(x1, y1 + seg)
+                            c[3].From = Vector2.new(x2, y1); c[3].To = Vector2.new(x2 - seg, y1)
+                            c[4].From = Vector2.new(x2, y1); c[4].To = Vector2.new(x2, y1 + seg)
+                            c[5].From = Vector2.new(x1, y2); c[5].To = Vector2.new(x1 + seg, y2)
+                            c[6].From = Vector2.new(x1, y2); c[6].To = Vector2.new(x1, y2 - seg)
+                            c[7].From = Vector2.new(x2, y2); c[7].To = Vector2.new(x2 - seg, y2)
+                            c[8].From = Vector2.new(x2, y2); c[8].To = Vector2.new(x2, y2 - seg)
+                            for i = 1, 8 do
+                                c[i].Color = cornerColor; c[i].Thickness = thick; c[i].Visible = true
+                            end
+                        elseif entry.corners then
+                            for i = 1, 8 do if entry.corners[i] then entry.corners[i].Visible = false end end
+                        end
+
+                        -- Tracer (from the bottom-centre of the screen)
+                        if wantTracer then
+                            if not entry.tracer then entry.tracer = newLine(tracerColor) end
+                            local tr = entry.tracer
+                            if tr then
+                                tr.From = Vector2.new(viewport.X / 2, viewport.Y)
+                                tr.To = Vector2.new(rootScreen.X, rootScreen.Y)
+                                tr.Color = tracerColor
+                                tr.Thickness = thick
+                                tr.Visible = true
+                            end
+                        elseif entry.tracer and entry.tracer.Visible then entry.tracer.Visible = false end
+
+                        -- Dot
+                        if wantDot then
+                            if not entry.dot then entry.dot = newCircle(dotColor) end
+                            local dot = entry.dot
+                            if dot then
+                                dot.Position = Vector2.new(rootScreen.X, topY)
+                                dot.Color = dotColor
+                                dot.Visible = true
+                            end
+                        elseif entry.dot and entry.dot.Visible then entry.dot.Visible = false end
+
+                        -- Health bar (left of the box)
+                        if wantHealth and hum then
+                            if not entry.hbBg then entry.hbBg = newSquare(Color3.fromRGB(0, 0, 0), true, 0.55) end
+                            if not entry.hbFill then entry.hbFill = newSquare(healthColor, true, 0.15) end
+                            local barW = math.max(width * 0.12, 3)
+                            local barX = leftX - barW - 2
+                            local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                            if entry.hbBg then
+                                entry.hbBg.Size = Vector2.new(barW, height)
+                                entry.hbBg.Position = Vector2.new(barX, topY)
+                                entry.hbBg.Visible = true
+                            end
+                            if entry.hbFill then
+                                local fh = height * frac
+                                entry.hbFill.Size = Vector2.new(barW, fh)
+                                entry.hbFill.Position = Vector2.new(barX, topY + (height - fh))
+                                entry.hbFill.Color = healthColor
+                                entry.hbFill.Visible = true
+                            end
+                        else
+                            if entry.hbBg and entry.hbBg.Visible then entry.hbBg.Visible = false end
+                            if entry.hbFill and entry.hbFill.Visible then entry.hbFill.Visible = false end
+                        end
+                    else
+                        hideDrawings(entry)
+                    end
+                elseif entry then
+                    hideDrawings(entry)
+                end
+            end
+        end
+    end
+
+    local function togglePlayerESP(on)
+        disconnect("ESP_Loop")
+        disconnect("ESP_DrawLoop")
+        disconnect("ESP_Removing")
+        if not on then
+            clearESP()
+            return
+        end
+        refreshPlayerList()
+        track("ESP_Loop", LoopConnect(updateAllESP))
+        track("ESP_DrawLoop", LoopConnect(updateESPDrawings))
+        track("ESP_Removing", Players.PlayerRemoving:Connect(removePlayerESP))
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer then
+                if player.Character then getOrCreateESP(player) end
+                local con = espCharCons[player]
+                if con then con:Disconnect() end
+                espCharCons[player] = player.CharacterAdded:Connect(function()
+                    task.wait(0.2)
+                    if flagVal("esp_player") == true then getOrCreateESP(player) end
+                end)
+            end
+        end
+        updateAllESP()
+    end
+
+    -- ---------- Show Speed ----------
+    local SPEED_LIMIT = 22.4
+    local speedESPs = {}
+    local lastSpeedUpdate = 0
+
+    local function destroySpeedEntry(player)
+        local entry = speedESPs[player]
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            speedESPs[player] = nil
+        end
+    end
+
+    local function clearSpeedESP()
+        for player in pairs(speedESPs) do destroySpeedEntry(player) end
+    end
+
+    local function createSpeedEntry(player, root)
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_Speed"
+        billboard.Size = UDim2.fromOffset(170, 16)
+        billboard.StudsOffset = Vector3.new(0, 4.4, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.Parent = getESPFolder()
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.fromRGB(0, 255, 0)
+        label.TextStrokeTransparency = 0.25
+        label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        label.Font = ESP_FONT
+        label.TextSize = ESP_NAME_SIZE
+        label.Text = "0 studs/s"
+        label.Parent = billboard
+
+        local entry = { player = player, root = root, billboard = billboard, label = label, lastSpeed = -1, lastFlagged = false }
+        speedESPs[player] = entry
+        return entry
+    end
+
+    local function updateSpeedESP()
+        if flagVal("esp_speed") ~= true then return end
+        local now = tick()
+        if now - lastSpeedUpdate < 0.1 then return end
+        lastSpeedUpdate = now
+
+        local myRoot = getRootPart()
+        local myPos = myRoot and myRoot.Position
+        local maxDist = flagVal("esp_maxdist") or 500
+
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer then
+                local entry = speedESPs[player]
+                local char = player.Character
+                local root, hum
+                if entry and entry.char == char and entry.root and entry.root.Parent then
+                    root = entry.root; hum = entry.hum
+                else
+                    root = char and char:FindFirstChild("HumanoidRootPart")
+                    hum = char and char:FindFirstChildOfClass("Humanoid")
+                end
+                if not root or not hum or hum.Health <= 0 or not (char and char.Parent) then
+                    if entry and entry.billboard.Enabled then entry.billboard.Enabled = false end
+                else
+                    if not entry or entry.root ~= root or not entry.billboard.Parent then
+                        destroySpeedEntry(player); entry = createSpeedEntry(player, root)
+                    end
+                    entry.char = char; entry.root = root; entry.hum = hum
+                    local dist = myPos and (root.Position - myPos).Magnitude or 0
+                    local inRange = dist <= maxDist
+                    if entry.billboard.Enabled ~= inRange then entry.billboard.Enabled = inRange end
+                    if inRange then
+                        local v = root.AssemblyLinearVelocity
+                        local speed = math.floor(math.sqrt(v.X * v.X + v.Z * v.Z) + 0.5)
+                        local flagged = speed > SPEED_LIMIT
+                        if entry.lastSpeed ~= speed or entry.lastFlagged ~= flagged then
+                            entry.lastSpeed = speed; entry.lastFlagged = flagged
+                            if flagged then
+                                entry.label.Text = tostring(speed) .. " studs/s (FAST)"
+                                entry.label.TextColor3 = Color3.fromRGB(255, 60, 60)
+                            else
+                                entry.label.Text = tostring(speed) .. " studs/s"
+                                entry.label.TextColor3 = Color3.fromRGB(0, 255, 0)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function toggleSpeedESP(on)
+        disconnect("SpeedESP_Loop")
+        if not on then clearSpeedESP(); return end
+        track("SpeedESP_Loop", LoopConnect(updateSpeedESP))
+        updateSpeedESP()
+    end
+
+    -- ---------- Admin detection ----------
+    local ADMIN_NAMES = {
+        ["porkchop12309"]   = "Porkchop12309",
+        ["darkmageofjerome"] = "DarkMageOfJerome",
+        ["lukedamand4"]     = "Lukedamand4",
+        ["goturskull"]      = "GotUrSkull",
+    }
+    local function isAdmin(plr)
+        if not plr then return false end
+        local lower = string.lower(plr.Name)
+        if ADMIN_NAMES[lower] then return true end
+        if plr.DisplayName and ADMIN_NAMES[string.lower(plr.DisplayName)] then return true end
+        return false
+    end
+    local function getAdminName(plr)
+        if not plr then return "Admin" end
+        local lower = string.lower(plr.Name)
+        if ADMIN_NAMES[lower] then return ADMIN_NAMES[lower] end
+        if plr.DisplayName and ADMIN_NAMES[string.lower(plr.DisplayName)] then return ADMIN_NAMES[string.lower(plr.DisplayName)] end
+        return plr.Name
+    end
+
+    local adminChamActive = false
+    local function removeCham(character)
+        if not character then return end
+        for _, n in ipairs({ "NEVERLOSE_AdminCham", "NEVERLOSE_AdminTag" }) do
+            local o = character:FindFirstChild(n)
+            if o then pcall(function() o:Destroy() end) end
+        end
+    end
+    local function applyCham(character)
+        if not adminChamActive or not character or not character.Parent then return end
+        local root = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+        if not root or character:FindFirstChild("NEVERLOSE_AdminCham") then return end
+
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "NEVERLOSE_AdminCham"
+        highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        highlight.FillTransparency = 0.5
+        highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
+        highlight.OutlineTransparency = 0
+        highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        highlight.Adornee = character
+        highlight.Parent = character
+
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_AdminTag"
+        billboard.Size = UDim2.fromOffset(80, 24)
+        billboard.StudsOffset = Vector3.new(0, 3, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.Parent = character
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 14
+        label.TextColor3 = Color3.fromRGB(255, 0, 0)
+        label.TextStrokeTransparency = 0.2
+        label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        label.Text = "Mod"
+        label.Parent = billboard
+    end
+
+    local function setAdminCham(on)
+        adminChamActive = on
+        disconnect("AdminChamJoin")
+        if not on then
+            for _, plr in ipairs(PlayerList) do removeCham(plr.Character) end
+            return
+        end
+        for _, plr in ipairs(PlayerList) do
+            if isAdmin(plr) and plr.Character then applyCham(plr.Character) end
+        end
+        track("AdminChamJoin", Players.PlayerAdded:Connect(function(plr)
+            if isAdmin(plr) and adminChamActive then
+                plr.CharacterAdded:Connect(function(char) task.wait(0.1); applyCham(char) end)
+                if plr.Character then applyCham(plr.Character) end
+            end
+        end))
+    end
+
+    local function valueReferencesMe(value)
+        if typeof(value) == "Instance" then
+            return value == LocalPlayer or (LocalPlayer.Character ~= nil and value == LocalPlayer.Character)
+        elseif type(value) == "string" then
+            return value == LocalPlayer.Name or value == tostring(LocalPlayer.UserId)
+        elseif type(value) == "number" then
+            return value == LocalPlayer.UserId
+        end
+        return false
+    end
+
+    local function getAdminSpectatingMe()
+        for _, admin in ipairs(PlayerList) do
+            if admin ~= LocalPlayer and isAdmin(admin) then
+                local ok, attrs = pcall(function() return admin:GetAttributes() end)
+                if ok and type(attrs) == "table" then
+                    for _, v in pairs(attrs) do
+                        if valueReferencesMe(v) then return getAdminName(admin) end
+                    end
+                end
+                for _, obj in ipairs(admin:GetDescendants()) do
+                    if obj:IsA("ObjectValue") or obj:IsA("StringValue") or obj:IsA("NumberValue") or obj:IsA("IntValue") then
+                        if valueReferencesMe(obj.Value) then return getAdminName(admin) end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local spectateAlertActive, spectateLastAlert = false, 0
+    local function setSpectateAlert(on)
+        spectateAlertActive = on
+        disconnect("AdminSpectate_Loop")
+        if not on then return end
+        spectateLastAlert = 0
+        track("AdminSpectate_Loop", LoopConnect(function()
+            if not spectateAlertActive then return end
+            local now = tick()
+            if now - spectateLastAlert < 4 then return end
+            local ok, who = pcall(getAdminSpectatingMe)
+            if ok and who then
+                spectateLastAlert = now
+                toast(who .. " may be spectating you!", "SPECTATE ALERT")
+            end
+        end))
+    end
+
+    local function joinLowPingServer()
+        local placeId, jobId = game.PlaceId, game.JobId
+        local ok, result = pcall(function()
+            return game:HttpGet("https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?limit=100")
+        end)
+        if not ok or not result then toast("Failed to fetch server list.", "Switch Server"); return end
+        local ok2, decoded = pcall(function() return HttpService:JSONDecode(result) end)
+        if not ok2 or type(decoded) ~= "table" or not decoded.data then
+            toast("Failed to parse server list.", "Switch Server"); return
+        end
+        local servers = {}
+        for _, s in ipairs(decoded.data) do
+            if type(s) == "table" and s.id and s.id ~= jobId and s.playing and s.maxPlayers then
+                if s.playing < s.maxPlayers and s.playing > 0 then table.insert(servers, s) end
+            end
+        end
+        if #servers == 0 then toast("No alternative servers found.", "Switch Server"); return end
+        table.sort(servers, function(a, b) return (a.ping or 999) < (b.ping or 999) end)
+        local best = servers[1]
+        toast("Teleporting to a new server...", "Switch Server")
+        task.wait(0.5)
+        pcall(function() TeleportService:TeleportToPlaceInstance(placeId, best.id, LocalPlayer) end)
+    end
+
+    local function setServerHop(on)
+        disconnect("AdminHopJoin")
+        if not on then return end
+        for _, plr in ipairs(PlayerList) do
+            if plr ~= LocalPlayer and isAdmin(plr) then
+                toast(getAdminName(plr) .. " is already in the server!", "ADMIN PRESENT")
+                task.spawn(joinLowPingServer)
+                break
+            end
+        end
+        track("AdminHopJoin", Players.PlayerAdded:Connect(function(plr)
+            if isAdmin(plr) and flagVal("esp_admin_hop") == true then
+                task.spawn(joinLowPingServer)
+            end
+        end))
+    end
+
+    -- ---------- Environment ----------
+    local targetClockTime
+    local function applyClockTime(newTime)
+        targetClockTime = newTime
+        disconnect("EnvironmentTime")
+        if newTime == nil then return end
+        pcall(function() Lighting.ClockTime = newTime end)
+        track("EnvironmentTime", Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
+            if targetClockTime ~= nil and Lighting.ClockTime ~= targetClockTime then
+                pcall(function() Lighting.ClockTime = targetClockTime end)
+            end
+        end))
+    end
+
+    local function applySelectTime(value)
+        if value == "Always Day" then applyClockTime(14)
+        elseif value == "Midday" then applyClockTime(12)
+        elseif value == "Always Night" then applyClockTime(0)
+        else applyClockTime(nil) end
+    end
+
+    local function applyFullBright(state)
+        pcall(function()
+            if state then
+                Lighting.Brightness = 1.5
+                Lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
+                Lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
+            else
+                Lighting.Brightness = 1
+                Lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
+                Lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
+            end
+        end)
+    end
+
+    -- Batched instance watcher: one workspace.DescendantAdded connection shared
+    -- by every "snap a property on instances that appear later" feature.
+    local InstHandlers, InstQueue, InstScheduled, InstConn = {}, {}, false, nil
+    local function instFlush()
+        InstScheduled = false
+        if #InstQueue == 0 then return end
+        local batch = InstQueue
+        InstQueue = {}
+        local handlers = {}
+        for _, h in pairs(InstHandlers) do handlers[#handlers + 1] = h end
+        for i = 1, #batch do
+            local inst = batch[i]
+            for j = 1, #handlers do handlers[j](inst) end
+        end
+    end
+    local function InstRegister(id, handler)
+        InstHandlers[id] = handler
+        if not InstConn then
+            InstConn = workspace.DescendantAdded:Connect(function(inst)
+                InstQueue[#InstQueue + 1] = inst
+                if not InstScheduled then
+                    InstScheduled = true
+                    task.defer(instFlush)
+                end
+            end)
+        end
+    end
+    local function InstUnregister(id)
+        InstHandlers[id] = nil
+        if next(InstHandlers) == nil then
+            if InstConn then InstConn:Disconnect(); InstConn = nil end
+            table.clear(InstQueue)
+        end
+    end
+
+    local function weatherNameMatch(name)
+        name = name:lower()
+        return name:find("rain") or name:find("snow") or name:find("storm")
+            or name:find("fog") or name:find("cloud") or name:find("weather") or name:find("drop")
+    end
+
+    local function applyClearWeather(state)
+        InstUnregister("ClearWeather")
+        local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        local clouds = terrain and terrain:FindFirstChildOfClass("Clouds")
+
+        if state then
+            if atmo then pcall(function() atmo.Density = 0; atmo.Haze = 0; atmo.Glare = 0 end) end
+            if clouds then pcall(function() clouds.Enabled = false end) end
+            pcall(function() Lighting.FogEnd = 100000; Lighting.FogStart = 0 end)
+            local function disableIn(parent)
+                if not parent then return end
+                for _, obj in ipairs(parent:GetDescendants()) do
+                    if obj:IsA("ParticleEmitter") and weatherNameMatch(obj.Name) then
+                        pcall(function() obj.Enabled = false end)
+                    end
+                end
+            end
+            disableIn(workspace)
+            disableIn(workspace.CurrentCamera)
+            InstRegister("ClearWeather", function(desc)
+                if flagVal("espenv_clearweather") == true and desc:IsA("ParticleEmitter") and weatherNameMatch(desc.Name) then
+                    pcall(function() desc.Enabled = false end)
+                end
+            end)
+        else
+            if atmo then pcall(function() atmo.Density = 0.3; atmo.Haze = 0 end) end
+            if clouds then pcall(function() clouds.Enabled = true end) end
+        end
+    end
+
+    -- ============================================================
+    -- Performance / lag helpers (ported from URIEL's Visuals tab)
+    -- ============================================================
+
+    -- Master performance switch (Boost Performance / Throttle Updates).
+    local function LowGraphics()
+        if flagVal("nl_throttle") == true then return true end
+        return flagVal("perf_lowgraphics") == true
+    end
+
+    -- ---------- lighting authority ----------
+    local LightOrig, PostOrig, PostGuards, RefreshingLighting = nil, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), false
+    local HEAVY_POST = {
+        DepthOfFieldEffect = true, SunRaysEffect = true, BloomEffect = true,
+        ColorCorrectionEffect = true, MotionBlurEffect = true,
+    }
+    local function RefreshLighting()
+        if RefreshingLighting then return end
+        RefreshingLighting = true
+        if not LightOrig then
+            LightOrig = {
+                GlobalShadows = Lighting.GlobalShadows,
+                EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+                EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+            }
+        end
+        local boost = LowGraphics() == true
+        local killAll = flagVal("perf_disableeffects") == true
+        local killHeavy = flagVal("nl_killheavy") == true
+        for _, v in ipairs(Lighting:GetChildren()) do
+            if v:IsA("PostEffect") then
+                local wantOff = boost or killAll or (killHeavy and HEAVY_POST[v.ClassName] == true)
+                if wantOff then
+                    if PostOrig[v] == nil then PostOrig[v] = v.Enabled end
+                    if v.Enabled then pcall(function() v.Enabled = false end) end
+                    if not PostGuards[v] then
+                        PostGuards[v] = v:GetPropertyChangedSignal("Enabled"):Connect(function()
+                            if v.Enabled then RefreshLighting() end
+                        end)
+                    end
+                else
+                    local original = PostOrig[v]
+                    if original ~= nil then
+                        PostOrig[v] = nil
+                        pcall(function() v.Enabled = original end)
+                    end
+                    local guard = PostGuards[v]
+                    if guard then guard:Disconnect(); PostGuards[v] = nil end
+                end
+            end
+        end
+        local noShadows = flagVal("perf_noshadows") == true
+        local noFog = flagVal("perf_nofog") == true
+        local fullbright = flagVal("espenv_fullbright") == true
+        Lighting.GlobalShadows = (not (boost or noShadows or noFog or fullbright)) and LightOrig.GlobalShadows or false
+        Lighting.EnvironmentDiffuseScale = boost and 0 or LightOrig.EnvironmentDiffuseScale
+        Lighting.EnvironmentSpecularScale = boost and 0 or LightOrig.EnvironmentSpecularScale
+        RefreshingLighting = false
+    end
+
+    local function ApplyCharacterShadows(character, castShadow)
+        if not character then return end
+        pcall(function()
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then part.CastShadow = castShadow end
+            end
+        end)
+    end
+    local function setPlayerShadows(castShadow)
+        for _, player in ipairs(PlayerList) do ApplyCharacterShadows(player.Character, castShadow) end
+    end
+
+    -- ---------- Uncap FPS ----------
+    local function setUncapFPS(on)
+        -- Uncapping a phone to 240 fps just cooks the SoC until it thermally
+        -- throttles back down into stutter, so mobile tops out at 120 instead.
+        local mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+        local cap = on and (mobile and 120 or 240) or 60
+        pcall(function()
+            if typeof(setfpscap) == "function" then setfpscap(cap)
+            elseif typeof(set_fps_cap) == "function" then set_fps_cap(cap)
+            elseif typeof(setfps) == "function" then setfps(cap) end
+        end)
+        pcall(function() setfflag("TaskSchedulerTargetFps", tostring(cap)) end)
+    end
+
+    -- ---------- Disable Render Fog ----------
+    local function setDisableFog(state)
+        RefreshLighting()
+        pcall(function()
+            if state then
+                Lighting.FogEnd = 100000
+                Lighting.FogStart = 0
+                Lighting.FogColor = Color3.new(1, 1, 1)
+            else
+                Lighting.FogEnd = 1000
+                Lighting.FogStart = 50
+                Lighting.FogColor = Color3.new(0.5, 0.6, 0.7)
+            end
+        end)
+        disconnect("DisableRenderFog_PlayerAdded")
+        for name in pairs(Connections) do
+            if typeof(name) == "string" and name:match("^DisableRenderFog_CharAdded") then disconnect(name) end
+        end
+        if state then
+            setPlayerShadows(false)
+            local function hookPlayerShadows(player)
+                if not player then return end
+                local connName = "DisableRenderFog_CharAdded_" .. tostring(player.UserId or player.Name)
+                disconnect(connName)
+                track(connName, player.CharacterAdded:Connect(function(char)
+                    if flagVal("perf_nofog") == true then ApplyCharacterShadows(char, false) end
+                end))
+            end
+            track("DisableRenderFog_PlayerAdded", Players.PlayerAdded:Connect(hookPlayerShadows))
+            for _, player in ipairs(PlayerList) do hookPlayerShadows(player) end
+        else
+            setPlayerShadows(true)
+        end
+    end
+
+    -- ---------- Disable All Shadows ----------
+    local ShadowRestore = setmetatable({}, { __mode = "k" })
+    local function setDisableShadows(state)
+        InstUnregister("DisableShadows")
+        RefreshLighting()
+        local function killShadow(v)
+            if v:IsA("BasePart") then
+                ShadowRestore[v] = v.CastShadow
+                pcall(function() v.CastShadow = false end)
+            elseif v:IsA("Light") then
+                ShadowRestore[v] = v.Shadows
+                pcall(function() v.Shadows = false end)
+            end
+        end
+        if state then
+            task.spawn(function()
+                local descendants = workspace:GetDescendants()
+                for i = 1, #descendants do
+                    if flagVal("perf_noshadows") ~= true then break end
+                    killShadow(descendants[i])
+                    if i % 1024 == 0 then task.wait() end
+                end
+            end)
+            InstRegister("DisableShadows", function(v)
+                if flagVal("perf_noshadows") ~= true then return end
+                killShadow(v)
+            end)
+        else
+            for part, original in pairs(ShadowRestore) do
+                pcall(function()
+                    if part and part.Parent then
+                        if part:IsA("BasePart") then part.CastShadow = original
+                        elseif part:IsA("Light") then part.Shadows = original end
+                    end
+                end)
+            end
+            table.clear(ShadowRestore)
+        end
+    end
+
+    local function setDisableEffects() RefreshLighting() end
+    local function setBoost() RefreshLighting() end
+    local function setKillHeavy() RefreshLighting() end
+
+    -- ---------- Flat Materials / Low Textures ----------
+    local MatTexQuality, MatTexMesh, MatTexDecoration = nil, nil, nil
+    local MatTexClasses = { MeshPart = true, Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true }
+    local MatTexStrip = { SurfaceAppearance = true, Texture = true, Decal = true }
+    local function MatTexSimplify(v)
+        if not v or not v.Parent then return end
+        local c = v.ClassName
+        if MatTexClasses[c] then
+            if v.Material ~= Enum.Material.Plastic then
+                pcall(function() v.Material = Enum.Material.Plastic; v.Reflectance = 0 end)
+            end
+        elseif MatTexStrip[c] then
+            pcall(v.Destroy, v)
+        end
+    end
+    local function MatTexApply(state)
+        InstUnregister("MatTex")
+        pcall(function()
+            if state then
+                if MatTexQuality == nil then MatTexQuality = settings().Rendering.QualityLevel end
+                if MatTexMesh == nil then MatTexMesh = settings().Rendering.MeshPartDetailLevel end
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level00
+            else
+                settings().Rendering.QualityLevel = MatTexQuality or Enum.QualityLevel.Automatic
+                settings().Rendering.MeshPartDetailLevel = MatTexMesh or Enum.MeshPartDetailLevel.Automatic
+                MatTexQuality, MatTexMesh = nil, nil
+            end
+        end)
+        pcall(function()
+            local terrain = workspace:FindFirstChildOfClass("Terrain")
+            if terrain and sethiddenproperty then
+                if state then
+                    if MatTexDecoration == nil then
+                        local ok, val = pcall(function() return terrain.Decoration end)
+                        MatTexDecoration = ok and val or true
+                    end
+                    sethiddenproperty(terrain, "Decoration", false)
+                elseif MatTexDecoration ~= nil then
+                    sethiddenproperty(terrain, "Decoration", MatTexDecoration)
+                    MatTexDecoration = nil
+                end
+            end
+        end)
+        if not state then return end
+        task.spawn(function()
+            local descendants = workspace:GetDescendants()
+            for i = 1, #descendants do
+                if flagVal("perf_mattex") ~= true then break end
+                MatTexSimplify(descendants[i])
+                if i % 1024 == 0 then task.wait() end
+            end
+        end)
+        InstRegister("MatTex", function(v)
+            if flagVal("perf_mattex") ~= true then return end
+            local c = v.ClassName
+            if MatTexClasses[c] or MatTexStrip[c] then MatTexSimplify(v) end
+        end)
+    end
+
+    -- ---------- No Water Blur ----------
+    local function setNoWaterBlur(state)
+        disconnect("NoWaterBlur_ChildAdded")
+        disconnect("NoWaterBlur_BlurChanged")
+        local waterBlur = Lighting:FindFirstChild("waterBlur")
+        if state then
+            local function disableBlur(child)
+                if child and child.Name == "waterBlur" then
+                    pcall(function() child.Enabled = false end)
+                    disconnect("NoWaterBlur_BlurChanged")
+                    track("NoWaterBlur_BlurChanged", child:GetPropertyChangedSignal("Enabled"):Connect(function()
+                        if flagVal("perf_nowaterblur") == true and child.Enabled then
+                            pcall(function() child.Enabled = false end)
+                        end
+                    end))
+                end
+            end
+            if waterBlur then disableBlur(waterBlur) end
+            track("NoWaterBlur_ChildAdded", Lighting.ChildAdded:Connect(disableBlur))
+        elseif waterBlur then
+            pcall(function() waterBlur.Enabled = true end)
+        end
+    end
+
+    -- ---------- No Grass ----------
+    local function setNoGrass(state)
+        if state then
+            pcall(function()
+                local terrain = workspace:FindFirstChildOfClass("Terrain")
+                if not terrain then
+                    repeat task.wait() until workspace:FindFirstChildOfClass("Terrain")
+                    terrain = workspace:FindFirstChildOfClass("Terrain")
+                end
+                if sethiddenproperty then sethiddenproperty(terrain, "Decoration", false) end
+            end)
+        else
+            pcall(function()
+                local terrain = workspace:FindFirstChildOfClass("Terrain")
+                if terrain then
+                    if sethiddenproperty then sethiddenproperty(terrain, "Decoration", true)
+                    else terrain.Decoration = true end
+                end
+            end)
+        end
+    end
+
+    -- ---------- Disable Fire Effects ----------
+    local FIRE_CLASSES = { Fire = true, Sparkles = true, Smoke = true }
+    local fireOrig = setmetatable({}, { __mode = "k" })
+    local fireWatchers, fireArmed = {}, {}
+    local REMOVE_PATHS = {
+        { game:GetService("ReplicatedStorage"), { "Other" } },
+        { game:GetService("ReplicatedStorage"), { "Particles" } },
+        { game:GetService("StarterPlayer"), { "StarterPlayerScripts" } },
+    }
+    local function disableFire(v)
+        if not v or not FIRE_CLASSES[v.ClassName] then return end
+        if fireOrig[v] == nil then fireOrig[v] = v.Enabled end
+        pcall(function() v.Enabled = false end)
+    end
+    local function resolveFrom(entry)
+        local node = entry[1]
+        for _, name in ipairs(entry[2]) do
+            if not node then return nil end
+            node = node:FindFirstChild(name)
+        end
+        return node
+    end
+    local function armFireWatchers()
+        for i = 1, #REMOVE_PATHS do
+            local key = "RemoveEmitters_" .. i
+            local container = resolveFrom(REMOVE_PATHS[i])
+            if container and not fireArmed[key] then
+                for _, child in ipairs(container:GetChildren()) do
+                    if FIRE_CLASSES[child.ClassName] then pcall(child.Destroy, child) end
+                end
+                fireWatchers[key] = container.ChildAdded:Connect(function(child)
+                    if flagVal("perf_noemitters") == true and FIRE_CLASSES[child.ClassName] then
+                        pcall(child.Destroy, child)
+                    end
+                end)
+                fireArmed[key] = true
+            end
+        end
+    end
+    local function setRemoveEmitters(state)
+        InstUnregister("RemoveEmitters")
+        disconnect("RemoveEmitters_Lighting")
+        for key, conn in pairs(fireWatchers) do
+            pcall(function() conn:Disconnect() end)
+            fireWatchers[key] = nil
+        end
+        table.clear(fireArmed)
+        if state then
+            task.spawn(function()
+                local containers = { workspace, Lighting }
+                for _, container in ipairs(containers) do
+                    local descendants = container:GetDescendants()
+                    for i = 1, #descendants do
+                        if flagVal("perf_noemitters") ~= true then break end
+                        disableFire(descendants[i])
+                        if i % 1024 == 0 then task.wait() end
+                    end
+                end
+            end)
+            InstRegister("RemoveEmitters", function(v)
+                if flagVal("perf_noemitters") == true and FIRE_CLASSES[v.ClassName] then disableFire(v) end
+            end)
+            track("RemoveEmitters_Lighting", Lighting.ChildAdded:Connect(function(v)
+                if flagVal("perf_noemitters") == true and FIRE_CLASSES[v.ClassName] then disableFire(v) end
+            end))
+            armFireWatchers()
+        else
+            for v, wasEnabled in pairs(fireOrig) do
+                if v and v.Parent and wasEnabled then pcall(function() v.Enabled = true end) end
+            end
+            table.clear(fireOrig)
+        end
+    end
+
+    -- ---------- Remove Particles ----------
+    local PARTICLE_CLASSES = {
+        ParticleEmitter = true, Fire = true, Smoke = true, Sparkles = true, Trail = true, Beam = true,
+    }
+    local particleOrig = setmetatable({}, { __mode = "k" })
+    local function disableParticle(v)
+        if not v or not PARTICLE_CLASSES[v.ClassName] then return end
+        if particleOrig[v] == nil then
+            particleOrig[v] = { Enabled = v.Enabled, Rate = v:IsA("ParticleEmitter") and v.Rate or nil }
+        end
+        pcall(function()
+            v.Enabled = false
+            if v:IsA("ParticleEmitter") then v.Rate = 0; v:Clear() end
+        end)
+    end
+    local function setNoParticles(state)
+        InstUnregister("RemoveParticles")
+        disconnect("RemoveParticles_Lighting")
+        if state then
+            task.spawn(function()
+                local containers = { workspace, Lighting }
+                for _, container in ipairs(containers) do
+                    local descendants = container:GetDescendants()
+                    for i = 1, #descendants do
+                        if flagVal("perf_noparticles") ~= true then break end
+                        local v = descendants[i]
+                        if v and v.Parent and PARTICLE_CLASSES[v.ClassName] then disableParticle(v) end
+                        if i % 1024 == 0 then task.wait() end
+                    end
+                end
+            end)
+            InstRegister("RemoveParticles", function(v)
+                if flagVal("perf_noparticles") == true and PARTICLE_CLASSES[v.ClassName] then disableParticle(v) end
+            end)
+            track("RemoveParticles_Lighting", Lighting.ChildAdded:Connect(function(v)
+                if flagVal("perf_noparticles") == true and PARTICLE_CLASSES[v.ClassName] then disableParticle(v) end
+            end))
+        else
+            for v, info in pairs(particleOrig) do
+                if v and v.Parent then
+                    pcall(function()
+                        if info.Enabled ~= nil then v.Enabled = info.Enabled end
+                        if info.Rate ~= nil and v:IsA("ParticleEmitter") then v.Rate = info.Rate end
+                    end)
+                end
+            end
+            table.clear(particleOrig)
+        end
+    end
+
+    -- ---------- Low Quality Level ----------
+    local lqQuality, lqMesh = nil, nil
+    local function setLowQuality(state)
+        pcall(function()
+            if state then
+                if lqQuality == nil then lqQuality = settings().Rendering.QualityLevel end
+                if lqMesh == nil then lqMesh = settings().Rendering.MeshPartDetailLevel end
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level00
+            else
+                settings().Rendering.QualityLevel = lqQuality or Enum.QualityLevel.Automatic
+                settings().Rendering.MeshPartDetailLevel = lqMesh or Enum.MeshPartDetailLevel.Automatic
+                lqQuality, lqMesh = nil, nil
+            end
+        end)
+    end
+
+    -- ---------- Block Remote Spam (shares COMBAT's __namecall chain) ----------
+    local RemoteSpamWindow, RemoteSpamLimit = {}, 150
+    local function RemoteSpamHook(previous, ...)
+        local self = ...
+        local method = getnamecallmethod()
+        if method == "FireServer" or method == "InvokeServer" then
+            local now = tick()
+            local entry = RemoteSpamWindow[self]
+            if not entry or now - entry.t > 1 then
+                RemoteSpamWindow[self] = { t = now, n = 1 }
+            else
+                entry.n += 1
+                if entry.n > RemoteSpamLimit then return nil end
+            end
+        end
+        return previous(...)
+    end
+    local function setBlockRemoteSpam(state)
+        if not (type(NamecallAPI) == "table" and NamecallAPI.add) then return end
+        if state then NamecallAPI.add(RemoteSpamHook) else NamecallAPI.remove(RemoteSpamHook) end
+    end
+
+    -- ---------- Ping Spoofer ----------
+    local function setPingSpoofer(state)
+        local spoofer = getgenv().PingSpoofer
+        if not spoofer then
+            spoofer = { SpoofPing = state, StartOfPingSpoofer = 31, EndOfPingSpoofer = 69 }
+            getgenv().PingSpoofer = spoofer
+        else
+            spoofer.SpoofPing = state
+        end
+        if state and not spoofer.Hooked then
+            spoofer.Hooked = true
+            pcall(function()
+                for _, v in pairs(game.CoreGui.RobloxGui.PerformanceStats:GetChildren()) do
+                    if v.Name == "PS_Button" and v.StatsMiniTextPanelClass.TitleLabel.Text == "Ping" then
+                        local memory = v.StatsMiniTextPanelClass.ValueLabel
+                        memory:GetPropertyChangedSignal("Text"):Connect(function()
+                            local active = getgenv().PingSpoofer
+                            if active and active.SpoofPing then
+                                memory.Text = (math.random(active.StartOfPingSpoofer, active.EndOfPingSpoofer) * 1.23) .. " ms"
+                            end
+                        end)
+                    end
+                end
+            end)
+        end
+    end
+
+    -- ---------- Disable Atmosphere (+ flat grey sky) ----------
+    local GreySkySaved, GreySkyLight, GreySkyCreated = nil, nil, false
+    local function GreySkyOn(lighting)
+        local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+        local grey = Color3.fromRGB(128, 128, 128)
+        local sky = lighting:FindFirstChildOfClass("Sky")
+        if not sky then
+            sky = Instance.new("Sky")
+            sky.Name = "TSG_GreySky"
+            sky.Parent = lighting
+            GreySkyCreated = true
+        end
+        local savedFaces = {}
+        for _, face in ipairs(faces) do
+            savedFaces[face] = sky[face]
+            sky[face] = ""
+        end
+        GreySkySaved = { sky = sky, faces = savedFaces, bodies = sky.CelestialBodiesShown, stars = sky.StarCount }
+        sky.CelestialBodiesShown = false
+        sky.StarCount = 0
+        GreySkyLight = {
+            Ambient = lighting.Ambient, OutdoorAmbient = lighting.OutdoorAmbient,
+            Top = lighting.ColorShift_Top, Bottom = lighting.ColorShift_Bottom,
+        }
+        lighting.Ambient = grey
+        lighting.OutdoorAmbient = grey
+        lighting.ColorShift_Top = grey
+        lighting.ColorShift_Bottom = grey
+    end
+    local function GreySkyOff(lighting)
+        local saved = GreySkySaved
+        if saved and saved.sky and saved.sky.Parent then
+            local sky = saved.sky
+            for face, value in pairs(saved.faces) do sky[face] = value end
+            sky.CelestialBodiesShown = saved.bodies
+            sky.StarCount = saved.stars
+        end
+        GreySkySaved = nil
+        if GreySkyCreated then
+            local made = lighting:FindFirstChild("TSG_GreySky")
+            if made then made:Destroy() end
+            GreySkyCreated = false
+        end
+        local light = GreySkyLight
+        if light then
+            lighting.Ambient = light.Ambient
+            lighting.OutdoorAmbient = light.OutdoorAmbient
+            lighting.ColorShift_Top = light.Top
+            lighting.ColorShift_Bottom = light.Bottom
+            GreySkyLight = nil
+        end
+    end
+    local savedAtm, savedClouds = nil, nil
+    local function setDisableAtmosphere(state)
+        pcall(function()
+            local atm = Lighting:FindFirstChildOfClass("Atmosphere")
+            local clouds = Lighting:FindFirstChildOfClass("Clouds")
+            if state then
+                if atm then
+                    savedAtm = { Density = atm.Density, Haze = atm.Haze, Glare = atm.Glare, Offset = atm.Offset }
+                    atm.Density = 0; atm.Haze = 0; atm.Glare = 0
+                end
+                if clouds then savedClouds = clouds.Enabled; clouds.Enabled = false end
+                GreySkyOn(Lighting)
+            else
+                if atm and savedAtm then
+                    atm.Density = savedAtm.Density; atm.Haze = savedAtm.Haze
+                    atm.Glare = savedAtm.Glare; atm.Offset = savedAtm.Offset
+                    savedAtm = nil
+                end
+                if clouds and savedClouds ~= nil then clouds.Enabled = savedClouds; savedClouds = nil end
+                GreySkyOff(Lighting)
+            end
+        end)
+    end
+
+    -- ---------- Reduce Streaming Distance ----------
+    local savedStreamRadius = nil
+    local function setReduceStreaming(state)
+        pcall(function()
+            if state then
+                savedStreamRadius = workspace.StreamingTargetRadius
+                workspace.StreamingTargetRadius = math.min(savedStreamRadius, 256)
+            elseif savedStreamRadius then
+                workspace.StreamingTargetRadius = savedStreamRadius
+                savedStreamRadius = nil
+            end
+        end)
+    end
+
+    -- ---------- Throttle Updates ----------
+    local function setThrottle() RefreshLighting() end
+
+    -- ---------- GC Hint ----------
+    local gcConn, gcAcc, gcBase = nil, 0, 0
+    local GC_CHECK_EVERY = 5     -- seconds between memory samples
+    local GC_GROWTH_MB   = 24    -- only collect after this much growth (MB)
+    local function setGCHint(state)
+        if gcConn then gcConn:Disconnect(); gcConn = nil end
+        if not state then return end
+        gcAcc = 0
+        gcBase = collectgarbage("count") / 1024
+        gcConn = LoopConnect(function(dt)
+            gcAcc = gcAcc + dt
+            if gcAcc < GC_CHECK_EVERY then return end
+            gcAcc = 0
+            local used = collectgarbage("count") / 1024
+            if used - gcBase >= GC_GROWTH_MB then
+                pcall(function() collectgarbage("step") end)
+                gcBase = used
+            end
+        end)
+    end
+
+    -- ============================================================
+    -- UI
+    -- ============================================================
+    local playerSub = Tab:AddSubtab("Player")
+    local espG = playerSub:AddGroup("PLAYER ESP", IconSet.ghost, "Left", 150)
+    espG:AddCheckbox({ Name = "Enabled", Flag = "esp_player", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_player_col",
+        Callback = function(v) if ready then togglePlayerESP(v) end end })
+    espG:AddCheckbox({ Name = "Show Distance", Flag = "esp_dist", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_dist_col",
+        Callback = function(v) if ready then updateAllESP() end end })
+    espG:AddCheckbox({ Name = "Box ESP", Flag = "esp_box", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_box_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Filled Box", Flag = "esp_box_fill", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_box_fill_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Corner Box", Flag = "esp_corner", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_corner_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Tracers", Flag = "esp_tracer", Notify = false,
+        Color = Color3.fromRGB(255, 0, 0), ColorFlag = "esp_tracer_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Dots", Flag = "esp_dot", Notify = false,
+        Color = Color3.fromRGB(255, 0, 0), ColorFlag = "esp_dot_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Health Bar", Flag = "esp_health", Notify = false,
+        Color = Color3.fromRGB(0, 255, 0), ColorFlag = "esp_health_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Show Speed", Flag = "esp_speed", Notify = false,
+        Callback = function(v) if ready then toggleSpeedESP(v) end end })
+    espG:AddSlider({ Name = "Box Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_box_thick",
+        Callback = function(v) if ready then updateESPDrawings() end end })
+
+    -- ADMIN ALERT (own group for the admin-related options + max distance)
+    local admG = playerSub:AddGroup("Admin alert", IconSet.crown, "Left", 150)
+    admG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
+        Callback = function(v) if ready then setAdminCham(v) end end })
+    admG:AddCheckbox({ Name = "Alert Admin Spectates", Flag = "esp_admin_spectate", Notify = false,
+        Callback = function(v) if ready then setSpectateAlert(v) end end })
+    admG:AddCheckbox({ Name = "Server Hop on Admin", Flag = "esp_admin_hop", Notify = false,
+        Callback = function(v) if ready then setServerHop(v) end end })
+    admG:AddSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 500, Suffix = "m", Flag = "esp_maxdist" })
+
+    -- ENVIRONMENT (moved into the Player subtab, right of the Player ESP)
+    local envG = playerSub:AddGroup("ENVIRONMENT", IconSet.pallet, "Right", 260)
+    local selectTimeDD
+    envG:AddSlider({ Name = "Control The Hours", Min = 0, Max = 24, Default = 12, Decimals = 1, Flag = "espenv_hours",
+        Callback = function(v)
+            if not ready then return end
+            if selectTimeDD then selectTimeDD:Set("Default") end
+            applyClockTime(v)
+        end })
+    envG:AddCheckbox({ Name = "Clear Weather", Flag = "espenv_clearweather", Notify = false,
+        Callback = function(v) if ready then applyClearWeather(v) end end })
+    envG:AddCheckbox({ Name = "Full Bright", Flag = "espenv_fullbright", Notify = false,
+        Callback = function(v) if ready then applyFullBright(v); RefreshLighting() end end })
+    selectTimeDD = envG:AddDropdown({ Name = "Select Time", Items = { "Default", "Always Day", "Midday", "Always Night" }, Default = "Default", Flag = "espenv_time",
+        Callback = function(v) if ready then applySelectTime(v) end end })
+
+    local perfSub = Tab:AddSubtab("Performance")
+
+    local fpsG = perfSub:AddGroup("FPS BOOSTER", IconSet.feather, "Left", 230)
+    fpsG:AddCheckbox({ Name = "Flat Materials / Low Textures", Flag = "perf_mattex", Notify = false,
+        Callback = function(v) if ready then MatTexApply(v) end end })
+    fpsG:AddCheckbox({ Name = "Disable Render Fog", Flag = "perf_nofog", Notify = false,
+        Callback = function(v) if ready then setDisableFog(v) end end })
+    fpsG:AddCheckbox({ Name = "No Water Blur", Flag = "perf_nowaterblur", Notify = false,
+        Callback = function(v) if ready then setNoWaterBlur(v) end end })
+    fpsG:AddCheckbox({ Name = "No Grass", Flag = "perf_nograss", Notify = false,
+        Callback = function(v) if ready then setNoGrass(v) end end })
+    fpsG:AddCheckbox({ Name = "Disable Fire Effects", Flag = "perf_noemitters", Notify = false,
+        Callback = function(v) if ready then setRemoveEmitters(v) end end })
+
+    local cullG = perfSub:AddGroup("CULLING", IconSet.hammer, "Right", 320)
+    cullG:AddCheckbox({ Name = "Uncap FPS", Flag = "perf_uncapfps", Notify = false,
+        Callback = function(v) if ready then setUncapFPS(v) end end })
+    cullG:AddCheckbox({ Name = "Disable Effects", Flag = "perf_disableeffects", Notify = false,
+        Callback = function(v) if ready then setDisableEffects() end end })
+    cullG:AddCheckbox({ Name = "Disable All Shadows", Flag = "perf_noshadows", Notify = false,
+        Callback = function(v) if ready then setDisableShadows(v) end end })
+    cullG:AddCheckbox({ Name = "Remove Particles", Flag = "perf_noparticles", Notify = false,
+        Callback = function(v) if ready then setNoParticles(v) end end })
+    cullG:AddCheckbox({ Name = "Low Quality Level", Flag = "perf_lowquality", Notify = false,
+        Callback = function(v) if ready then setLowQuality(v) end end })
+    cullG:AddCheckbox({ Name = "Block Remote Spam", Flag = "perf_blockspam", Notify = false,
+        Callback = function(v) if ready then setBlockRemoteSpam(v) end end })
+    cullG:AddCheckbox({ Name = "Ping Spoofer", Flag = "perf_ping", Notify = false,
+        Callback = function(v) if ready then setPingSpoofer(v) end end })
+    cullG:AddCheckbox({ Name = "Boost Performance", Flag = "perf_lowgraphics", Notify = false,
+        Callback = function(v) if ready then setBoost() end end })
+
+    local nolagG = perfSub:AddGroup("NO LAG CONFIG", IconSet.pallet, "Left", 230)
+    nolagG:AddCheckbox({ Name = "Disable Atmosphere", Flag = "nl_atmosphere", Notify = false,
+        Callback = function(v) if ready then setDisableAtmosphere(v) end end })
+    nolagG:AddCheckbox({ Name = "Reduce Streaming Distance", Flag = "nl_streaming", Notify = false,
+        Callback = function(v) if ready then setReduceStreaming(v) end end })
+    nolagG:AddCheckbox({ Name = "Throttle Updates", Flag = "nl_throttle", Notify = false,
+        Callback = function(v) if ready then setThrottle() end end })
+    nolagG:AddCheckbox({ Name = "GC Hint", Flag = "nl_gc", Notify = false,
+        Callback = function(v) if ready then setGCHint(v) end end })
+    nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false,
+        Callback = function(v) if ready then setKillHeavy() end end })
+
+    -- ---------- deferred setup ----------
+    refreshPlayerList()
+    track("ESP_PlayerAdded", Players.PlayerAdded:Connect(refreshPlayerList))
+    track("ESP_PlayerRemoving", Players.PlayerRemoving:Connect(refreshPlayerList))
+    track("AdminJoinNotify", Players.PlayerAdded:Connect(function(plr)
+        if isAdmin(plr) then toast(getAdminName(plr) .. " joined the server!", "ADMIN JOINED") end
+    end))
+    track("LightingAuthority_Added", Lighting.ChildAdded:Connect(function(v)
+        if v:IsA("PostEffect") then RefreshLighting() end
+    end))
+
+    ready = true
+end
+
+Library.BuildESP = buildESP
+
 return Library

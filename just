@@ -4860,16 +4860,6 @@ local function buildESP(Window, Tab, IconSet)
     espG:AddSlider({ Name = "Box Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_box_thick",
         Callback = function(v) if ready then updateESPDrawings() end end })
 
-    -- ADMIN ALERT (own group for the admin-related options + max distance)
-    local admG = playerSub:AddGroup("Admin alert", IconSet.crown, "Left", 150)
-    admG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
-        Callback = function(v) if ready then setAdminCham(v) end end })
-    admG:AddCheckbox({ Name = "Alert Admin Spectates", Flag = "esp_admin_spectate", Notify = false,
-        Callback = function(v) if ready then setSpectateAlert(v) end end })
-    admG:AddCheckbox({ Name = "Server Hop on Admin", Flag = "esp_admin_hop", Notify = false,
-        Callback = function(v) if ready then setServerHop(v) end end })
-    admG:AddSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 500, Suffix = "m", Flag = "esp_maxdist" })
-
     -- ENVIRONMENT (moved into the Player subtab, right of the Player ESP)
     local envG = playerSub:AddGroup("ENVIRONMENT", IconSet.pallet, "Right", 260)
     local selectTimeDD
@@ -4885,6 +4875,16 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then applyFullBright(v); RefreshLighting() end end })
     selectTimeDD = envG:AddDropdown({ Name = "Select Time", Items = { "Default", "Always Day", "Midday", "Always Night" }, Default = "Default", Flag = "espenv_time",
         Callback = function(v) if ready then applySelectTime(v) end end })
+
+    -- ADMIN ALERT (sits directly under the Environment panel)
+    local admG = playerSub:AddGroup("Admin alert", IconSet.crown, "Right", 150)
+    admG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
+        Callback = function(v) if ready then setAdminCham(v) end end })
+    admG:AddCheckbox({ Name = "Alert Admin Spectates", Flag = "esp_admin_spectate", Notify = false,
+        Callback = function(v) if ready then setSpectateAlert(v) end end })
+    admG:AddCheckbox({ Name = "Server Hop on Admin", Flag = "esp_admin_hop", Notify = false,
+        Callback = function(v) if ready then setServerHop(v) end end })
+    admG:AddSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 500, Suffix = "m", Flag = "esp_maxdist" })
 
     local perfSub = Tab:AddSubtab("Performance")
 

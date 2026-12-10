@@ -301,6 +301,17 @@ Library.__index = Library
 local SoundService = game:GetService("SoundService")
 local HttpService  = game:GetService("HttpService")
 
+-- Built-in tracks that ship with the menu. They always appear in
+-- "Select Music" and are locked so they cannot be deleted.
+local BGM_PRESETS = {
+    { id = "101942928369299", Title = "Faded" },
+    { id = "122655297602541", Title = "Meant to be" },
+    { id = "98250122413808",  Title = "Legacy" },
+    { id = "121631120131597", Title = "did i tell you" },
+    { id = "71792887336304",  Title = "broke my heart" },
+    { id = "110788401793874", Title = "hello" },
+}
+
 local BGM = {
     Volume = 1, Pitch = 1,
     IsPlaying = false,
@@ -318,6 +329,16 @@ bgmSound.Looped = true
 bgmSound.Volume = BGM.Volume
 bgmSound.PlaybackSpeed = BGM.Pitch
 bgmSound.Parent = SoundService
+
+-- Seed the built-in tracks so they show up in the menu straight away, and
+-- pick the first one as the default selection.
+for _, p in ipairs(BGM_PRESETS) do
+    table.insert(BGM.Tracks, { id = p.id, Title = p.Title })
+    table.insert(BGM.Presets, p.id)
+end
+if not BGM.CurrentId and BGM.Tracks[1] then
+    BGM.CurrentId, BGM.CurrentTitle = BGM.Tracks[1].id, BGM.Tracks[1].Title
+end
 
 function BGM:Has(id)
     id = tostring(id or "")
@@ -399,7 +420,15 @@ function BGM:Load()
         return HttpService:JSONDecode(readfile(BGM.File))
     end)
     if not ok or type(data) ~= "table" then return false end
-    if type(data.Tracks) == "table" then BGM.Tracks = data.Tracks end
+    -- Keep the built-in presets and append any custom tracks that were saved.
+    if type(data.Tracks) == "table" then
+        for _, t in ipairs(data.Tracks) do
+            local tid = tostring(t.id or "")
+            if tid ~= "" and not BGM:Has(tid) then
+                table.insert(BGM.Tracks, { id = tid, Title = tostring(t.Title or ("Track " .. tid)) })
+            end
+        end
+    end
     if tonumber(data.Volume) then BGM.Volume = tonumber(data.Volume); bgmSound.Volume = BGM.Volume end
     if tonumber(data.Pitch) then BGM.Pitch = tonumber(data.Pitch); bgmSound.PlaybackSpeed = BGM.Pitch end
     if data.CurrentId then BGM:SetTrack(data.CurrentId) end
@@ -409,9 +438,14 @@ end
 -- Pull in any previously saved library on startup (tracks + volume/pitch).
 BGM:Load()
 
+-- Expose the player (and the section it builds) to the host script.
+Library.BGM = BGM
+
 -- Build the music-player menu into `Sub` (a section / subtab handle).
 local function buildBgmMenu(Sub)
     if not Sub or not Sub.AddGroup then return end
+    -- Remember the section so the host script can drop its own groups in here.
+    BGM.Section = Sub
     local function toast(text) if BGM.Window then BGM.Window:Notify(text, "BGM") end end
 
     -- Left column: transport + audio settings.

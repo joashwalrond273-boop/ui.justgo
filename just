@@ -845,6 +845,9 @@ function Library:CreateWindow(cfg)
 
     local menuOpen, baseScale, menuAnimating = false, 1, false
     local userScale, dpiScale = 1, 1
+    -- Dropdown lists are parented to the ScreenGui rather than the window, so
+    -- they stay on screen unless we explicitly hide them when the menu closes.
+    local openDropdowns = {}
     local function effScale() return baseScale * userScale * dpiScale end
     local function computeScale()
         local cam = workspace.CurrentCamera
@@ -873,6 +876,11 @@ function Library:CreateWindow(cfg)
                 menuAnimating = false
             end)
         else
+            -- Hide any dropdown lists that are still open; they live on the
+            -- ScreenGui, so they would otherwise float over the game.
+            for obj in pairs(openDropdowns) do
+                if obj.IsOpen and obj:IsOpen() then obj:Close() end
+            end
             Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
             Tween(uiScale, .34, { Scale = effScale() * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
                 if not menuOpen then main.Visible = false; main.GroupTransparency = 0 end
@@ -2531,6 +2539,8 @@ function Library:CreateWindow(cfg)
                     end
                     function obj:Refresh(newItems) items = newItems; pv.Text = selText(); if open then build() end end
                     function obj:Get() return sel end
+                    function obj:IsOpen() return open end
+                    openDropdowns[obj] = true
                     box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }) end)
                     box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive }) end)
                     box.MouseButton1Click:Connect(function() if open then obj:Close() else obj:Open() end end)

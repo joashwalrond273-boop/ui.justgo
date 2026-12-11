@@ -3968,6 +3968,145 @@ local function buildESP(Window, Tab, IconSet)
         updateSpeedESP()
     end
 
+    -- ---------- Reach ESP ----------
+    -- When a player hits us we measure how far away they were (in studs) and
+    -- float the number over their head: green for a normal hit, red once the
+    -- reach passes REACH_LIMIT. Our view of their position lags by roughly our
+    -- own ping, so before judging the reach we shave off the distance they could
+    -- have covered during that delay (ping compensation).
+    local REACH_LIMIT = 10        -- studs; a hit past this is flagged red
+    local REACH_HOLD = 3          -- seconds a reading stays on screen
+    local REACH_VIEW = 60         -- only credit attackers this close
+    local REACH_PING_SPEED = 20   -- studs/s assumed while compensating for ping
+    local reachESPs = {}
+    local reachHealthCon = nil
+
+    local function destroyReachEntry(player)
+        local entry = reachESPs[player]
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            reachESPs[player] = nil
+        end
+    end
+
+    local function clearReachESP()
+        for player in pairs(reachESPs) do destroyReachEntry(player) end
+        if reachHealthCon then pcall(function() reachHealthCon:Disconnect() end); reachHealthCon = nil end
+    end
+
+    local function createReachEntry(player, root)
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_Reach"
+        billboard.Size = UDim2.fromOffset(150, 16)
+        billboard.StudsOffset = Vector3.new(0, 5.6, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.Enabled = false
+        billboard.Parent = getESPFolder()
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.fromRGB(0, 255, 0)
+        label.TextStrokeTransparency = 0.2
+        label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        label.Font = ESP_FONT
+        label.TextSize = ESP_NAME_SIZE
+        label.Text = ""
+        label.Parent = billboard
+
+        local entry = { player = player, root = root, billboard = billboard, label = label, expires = 0 }
+        reachESPs[player] = entry
+        return entry
+    end
+
+    -- our own ping in milliseconds (client -> server round trip)
+    local function myPingMs()
+        local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+        if ok and type(ping) == "number" then return ping * 1000 end
+        return 0
+    end
+
+    local function onReachHit()
+        if flagVal("esp_reach") ~= true then return end
+        local myRoot = getRootPart()
+        if not myRoot then return end
+        local myPos = myRoot.Position
+
+        -- whoever hit us is the nearest other player still standing
+        local bestPlayer, bestDist
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local d = (root.Position - myPos).Magnitude
+                    if d <= REACH_VIEW and (not bestDist or d < bestDist) then bestPlayer, bestDist = player, d end
+                end
+            end
+        end
+        if not bestPlayer then return end
+
+        -- during our ping the attacker's real position can be up to
+        -- (ping * speed) studs off from the one we can see, so subtract that
+        local lagStuds = (myPingMs() / 1000) * REACH_PING_SPEED
+        local reach = math.max(0, bestDist - lagStuds)
+        local flagged = reach > REACH_LIMIT
+
+        local root = bestPlayer.Character and bestPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local entry = reachESPs[bestPlayer]
+        if not entry or entry.root ~= root or not entry.billboard.Parent then
+            destroyReachEntry(bestPlayer); entry = createReachEntry(bestPlayer, root)
+        end
+        entry.root = root
+        entry.billboard.Adornee = root
+        entry.billboard.Enabled = true
+        entry.expires = tick() + REACH_HOLD
+        entry.label.Text = string.format("%.1f studs%s", reach, flagged and "  REACH" or "")
+        entry.label.TextColor3 = flagged and Color3.fromRGB(255, 60, 60) or Color3.fromRGB(0, 255, 0)
+    end
+
+    -- switches readings off once they expire
+    local function updateReachESP()
+        local now = tick()
+        for player, entry in pairs(reachESPs) do
+            if entry.billboard and entry.billboard.Parent then
+                if now >= entry.expires and entry.billboard.Enabled then entry.billboard.Enabled = false end
+            else
+                reachESPs[player] = nil
+            end
+        end
+    end
+
+    local function hookReachHealth()
+        if reachHealthCon then reachHealthCon:Disconnect(); reachHealthCon = nil end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local last = hum.Health
+        reachHealthCon = hum.HealthChanged:Connect(function(h)
+            if h < last then onReachHit() end
+            last = h
+        end)
+    end
+
+    local function toggleReachESP(on)
+        disconnect("ReachESP_Loop")
+        disconnect("ReachESP_Char")
+        if not on then
+            clearReachESP()
+            return
+        end
+        hookReachHealth()
+        track("ReachESP_Char", LocalPlayer.CharacterAdded:Connect(function()
+            task.wait(0.3)
+            if flagVal("esp_reach") == true then hookReachHealth() end
+        end))
+        track("ReachESP_Loop", LoopConnect(updateReachESP))
+    end
+
     -- ---------- Admin detection ----------
     local ADMIN_NAMES = {
         ["porkchop12309"]   = "Porkchop12309",
@@ -4850,6 +4989,8 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Show Speed", Flag = "esp_speed", Notify = false,
         Callback = function(v) if ready then toggleSpeedESP(v) end end })
+    espG:AddCheckbox({ Name = "Reach ESP", Flag = "esp_reach", Notify = false,
+        Callback = function(v) if ready then toggleReachESP(v) end end })
     espG:AddSlider({ Name = "Box Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_box_thick",
         Callback = function(v) if ready then updateESPDrawings() end end })
 

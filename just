@@ -3926,6 +3926,140 @@ local function buildESP(Window, Tab, IconSet)
         updateAllESP()
     end
 
+    -- ---------- Cursor / crosshair ----------
+    -- A centered HUD drawn with the Drawing API: dot, cross, X, ring, arrowhead
+    -- and cross-with-dot. It runs on its own loop so it shows regardless of the
+    -- Player ESP toggle.
+    local crossLines, crossCircles = {}, {}
+    local function getCrossLine(i)
+        if not crossLines[i] then crossLines[i] = newLine(Color3.fromRGB(255, 255, 255)) end
+        return crossLines[i]
+    end
+    local function getCrossCircle(i)
+        if not crossCircles[i] then crossCircles[i] = newCircle(Color3.fromRGB(255, 255, 255)) end
+        return crossCircles[i]
+    end
+    local function hideCrosshair()
+        for _, l in pairs(crossLines) do if l and l.Visible then l.Visible = false end end
+        for _, c in pairs(crossCircles) do if c and c.Visible then c.Visible = false end end
+    end
+
+    local function updateCrosshair()
+        if not hasDrawing then return end
+        local cam = workspace.CurrentCamera
+        if flagVal("esp_cross") ~= true or not cam then
+            hideCrosshair()
+            return
+        end
+        local vp = cam.ViewportSize
+        local cx, cy = vp.X / 2, vp.Y / 2
+        local style = flagVal("esp_cross_style") or "Cross"
+        local color = flagColor("esp_cross_col", Color3.fromRGB(255, 255, 255))
+        local size  = math.max(1, flagVal("esp_cross_size") or 8)
+        local gap   = math.max(0, flagVal("esp_cross_gap") or 4)
+        local thick = math.max(1, flagVal("esp_cross_thick") or 1)
+
+        local lI, cI = 0, 0
+        local function addLine(x1, y1, x2, y2)
+            lI += 1
+            local l = getCrossLine(lI)
+            if l then
+                l.From = Vector2.new(x1, y1)
+                l.To = Vector2.new(x2, y2)
+                l.Color = color
+                l.Thickness = thick
+                l.Visible = true
+            end
+        end
+        local function addCircle(radius, filled)
+            cI += 1
+            local c = getCrossCircle(cI)
+            if c then
+                c.Position = Vector2.new(cx, cy)
+                c.Radius = math.max(1, radius)
+                c.Color = color
+                c.Thickness = thick
+                c.Filled = filled == true
+                c.Visible = true
+            end
+        end
+
+        local u = 0.70710678
+        if style == "Dot" then
+            addCircle(math.max(1, size * 0.4), true)
+        elseif style == "Circle" then
+            addCircle(size, false)
+        elseif style == "X" then
+            addLine(cx - (gap + size) * u, cy - (gap + size) * u, cx - gap * u, cy - gap * u)
+            addLine(cx + gap * u, cy + gap * u, cx + (gap + size) * u, cy + (gap + size) * u)
+            addLine(cx + (gap + size) * u, cy - (gap + size) * u, cx + gap * u, cy - gap * u)
+            addLine(cx - gap * u, cy + gap * u, cx - (gap + size) * u, cy + (gap + size) * u)
+        elseif style == "Arrow" then
+            addLine(cx - size, cy + size, cx, cy - size)
+            addLine(cx, cy - size, cx + size, cy + size)
+        elseif style == "Cross + Dot" then
+            addLine(cx, cy - gap - size, cx, cy - gap)
+            addLine(cx, cy + gap, cx, cy + gap + size)
+            addLine(cx - gap - size, cy, cx - gap, cy)
+            addLine(cx + gap, cy, cx + gap + size, cy)
+            addCircle(math.max(1, size * 0.25), true)
+        else
+            addLine(cx, cy - gap - size, cx, cy - gap)
+            addLine(cx, cy + gap, cx, cy + gap + size)
+            addLine(cx - gap - size, cy, cx - gap, cy)
+            addLine(cx + gap, cy, cx + gap + size, cy)
+        end
+
+        for i = lI + 1, #crossLines do
+            if crossLines[i] and crossLines[i].Visible then crossLines[i].Visible = false end
+        end
+        for i = cI + 1, #crossCircles do
+            if crossCircles[i] and crossCircles[i].Visible then crossCircles[i].Visible = false end
+        end
+    end
+
+    local function toggleCrosshair(on)
+        disconnect("ESP_CrossLoop")
+        if not on then
+            updateCrosshair()
+            return
+        end
+        if not hasDrawing then
+            toast("Cursor needs the Drawing API (unsupported executor)", "Cursor")
+            return
+        end
+        track("ESP_CrossLoop", LoopConnect(updateCrosshair))
+    end
+
+    -- ---------- Killswitch ----------
+    local killswitchConn = nil
+    local function killLocalCharacter()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        if hum.Health > 0 then
+            pcall(function() hum.Health = 0 end)
+            pcall(function() hum:TakeDamage(hum.MaxHealth + 1) end)
+        end
+        if hum.Health > 0 then
+            pcall(function() char:BreakJoints() end)
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("Motor6D") then pcall(function() d:Destroy() end) end
+            end
+        end
+    end
+
+    local function setKillCharacter(state)
+        if killswitchConn then killswitchConn:Disconnect(); killswitchConn = nil end
+        if not state then return end
+        killLocalCharacter()
+        killswitchConn = LocalPlayer.CharacterAdded:Connect(function()
+            task.wait(0.2)
+            if flagVal("ks_killchar") then killLocalCharacter() end
+        end)
+    end
+
     -- ---------- Show Speed ----------
     local SPEED_LIMIT = 22.4
     local speedESPs = {}
@@ -5022,6 +5156,27 @@ local function buildESP(Window, Tab, IconSet)
     -- ============================================================
     -- UI
     -- ============================================================
+    -- CURSOR (centered crosshair; own subtab above Player)
+    local cursorSub = Tab:AddSubtab("Cursor")
+    local crossG = cursorSub:AddGroup("CURSOR", IconSet.crosshairs, "Left", 200)
+    crossG:AddCheckbox({ Name = "Enabled", Flag = "esp_cross", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_cross_col",
+        Callback = function(v) if ready then toggleCrosshair(v) end end })
+    crossG:AddDropdown({ Name = "Style", Items = { "Cross", "Dot", "X", "Circle", "Arrow", "Cross + Dot" }, Default = "Cross", Flag = "esp_cross_style",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Size", Min = 1, Max = 40, Default = 8, Flag = "esp_cross_size",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Gap", Min = 0, Max = 20, Default = 4, Flag = "esp_cross_gap",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_cross_thick",
+        Callback = function() if ready then updateCrosshair() end end })
+
+    -- KILLSWITCH (own subtab above Player)
+    local killSub = Tab:AddSubtab("Killswitch")
+    local killG = killSub:AddGroup("KILLSWITCH", IconSet.dagger, "Left", 120)
+    killG:AddCheckbox({ Name = "Kill Character", Flag = "ks_killchar", Notify = false,
+        Callback = function(v) if ready then setKillCharacter(v) end end })
+
     local playerSub = Tab:AddSubtab("Player")
     local espG = playerSub:AddGroup("PLAYER ESP", IconSet.ghost, "Left", 150)
     espG:AddCheckbox({ Name = "Enabled", Flag = "esp_player", Notify = false,

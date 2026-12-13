@@ -4923,12 +4923,12 @@ local function buildESP(Window, Tab, IconSet)
         end)
     end
 
-    -- ---------- Grey Sky (full effect: grey skybox + grey atmosphere) ----------
-    -- Ported from greySky.txt. Hides the existing Sky / Atmosphere, builds a
-    -- flat grey skybox and a grey atmosphere, then dims the lighting; toggling
-    -- off restores the originals.
+    -- ---------- Grey Sky (grey skybox only; no fog, no brightness change) ----------
+    -- Hides the existing Sky (and Atmosphere, so the grey isn't hazed over),
+    -- builds a flat grey skybox, then tints the sky grey. Lighting.Brightness is
+    -- deliberately left untouched and no Atmosphere is created.
     local greySkySaved = nil
-    local greySkyObj, greyAtmObj = nil, nil
+    local greySkyObj = nil
     local GREY_SKY_TEXTURE = "rbxassetid://600830446"
     local function setGreySky(state)
         if state then
@@ -4937,7 +4937,6 @@ local function buildESP(Window, Tab, IconSet)
             saved.Ambient = Lighting.Ambient
             saved.OutdoorAmbient = Lighting.OutdoorAmbient
             saved.ColorShift_Top = Lighting.ColorShift_Top
-            saved.Brightness = Lighting.Brightness
             for _, child in ipairs(Lighting:GetChildren()) do
                 if child:IsA("Sky") then
                     table.insert(saved.SkyObjects, child)
@@ -4957,13 +4956,6 @@ local function buildESP(Window, Tab, IconSet)
             greySkyObj.SkyboxUp = GREY_SKY_TEXTURE
             greySkyObj.CelestialBodiesShown = false
             greySkyObj.Parent = Lighting
-            greyAtmObj = Instance.new("Atmosphere")
-            greyAtmObj.Density = 0.4
-            greyAtmObj.Color = Color3.fromRGB(130, 130, 130)
-            greyAtmObj.Decay = Color3.fromRGB(110, 110, 110)
-            greyAtmObj.Haze = 10
-            greyAtmObj.Parent = Lighting
-            Lighting.Brightness = 0
             Lighting.Ambient = Color3.fromRGB(120, 120, 120)
             Lighting.OutdoorAmbient = Color3.fromRGB(120, 120, 120)
             Lighting.ColorShift_Top = Color3.fromRGB(128, 128, 128)
@@ -4972,12 +4964,10 @@ local function buildESP(Window, Tab, IconSet)
             local saved = greySkySaved
             if not saved then return end
             if greySkyObj then greySkyObj:Destroy() end
-            if greyAtmObj then greyAtmObj:Destroy() end
-            greySkyObj, greyAtmObj = nil, nil
+            greySkyObj = nil
             Lighting.Ambient = saved.Ambient
             Lighting.OutdoorAmbient = saved.OutdoorAmbient
             Lighting.ColorShift_Top = saved.ColorShift_Top
-            Lighting.Brightness = saved.Brightness
             for _, sky in ipairs(saved.SkyObjects) do sky.Parent = Lighting end
             for _, atmo in ipairs(saved.Atmospheres) do atmo.Parent = Lighting end
             greySkySaved = nil

@@ -1413,48 +1413,7 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- "Firework" theme overlay: colourful bursts pop across the menu
-    local fxLayer = New("Frame", {
-        Name = "Fireworks", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 24, Parent = main,
-    })
-
-    local function spawnFirework()
-        local px = math.random(80, WIDTH - 80)
-        local py = math.random(90, HEIGHT - 90)
-        local baseHue = math.random()
-        local count = 20
-        for i = 1, count do
-            local ang = (i / count) * math.pi * 2
-            local color = Color3.fromHSV((baseHue + (i / count) * 0.3) % 1, 0.85, 1)
-            local spark = New("Frame", {
-                Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(px, py), BackgroundColor3 = color,
-                BorderSizePixel = 0, Parent = fxLayer,
-            }, { Corner(100), Stroke(color, 0.3) })
-            local dist = 160 + math.random(0, 90)
-            Tween(spark, 1.05, {
-                Position = UDim2.fromOffset(px + math.cos(ang) * dist, py + math.sin(ang) * dist),
-                BackgroundTransparency = 1, Size = UDim2.fromOffset(9, 9),
-            }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-            task.delay(1.25, function() if spark.Parent then spark:Destroy() end end)
-        end
-    end
-
-    task.spawn(function()
-        while gui.Parent do
-            if currentTheme == "Firework" then
-                fxLayer.Visible = true
-                spawnFirework()
-                task.wait(math.random(70, 130) / 100)
-            else
-                fxLayer.Visible = false
-                task.wait(0.3)
-            end
-        end
-    end)
-
-    -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
+    -- "Hacker" theme only: scramble the text (and tab icons) every 5 seconds
     local function binaryLike(s)
         local out = {}
         for i = 1, #s do
@@ -1465,7 +1424,7 @@ function Library:CreateWindow(cfg)
     end
     task.spawn(function()
         while gui.Parent do
-            task.wait(3)
+            task.wait(5)
             if currentTheme == "Hacker" then
                 local targets = {}
                 for _, d in ipairs(gui:GetDescendants()) do
@@ -2932,7 +2891,7 @@ function Library:CreateWindow(cfg)
                     task.spawn(function()
                         local angle, t = 0, 0
                         while rotor.Parent do
-                            local dt = task.wait()
+                            local dt = task.wait(0.03)
                             local playing = o.IsPlaying and o.IsPlaying() or false
                             t += dt
                             angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
@@ -4248,6 +4207,7 @@ local function buildESP(Window, Tab, IconSet)
         ["darkmageofjerome"] = "DarkMageOfJerome",
         ["lukedamand4"]     = "Lukedamand4",
         ["goturskull"]      = "GotUrSkull",
+        ["liedyou"]         = "LiedYou",
     }
     local function isAdmin(plr)
         if not plr then return false end

@@ -3538,11 +3538,36 @@ local function buildESP(Window, Tab, IconSet)
         return ok and o or nil
     end
 
+    -- Bone pairs per rig type for the skeleton ESP. Returns a list of {partA, partB}
+    -- tables that exist on the given character (R15 first, then R6).
+    local function skeletonPairs(character)
+        local function part(n) return character:FindFirstChild(n) end
+        local list = {}
+        local function link(a, b)
+            local pa, pb = part(a), part(b)
+            if pa and pb then list[#list + 1] = { pa, pb } end
+        end
+        if part("UpperTorso") then
+            link("Head", "UpperTorso")
+            link("UpperTorso", "LowerTorso")
+            link("UpperTorso", "LeftUpperArm"); link("LeftUpperArm", "LeftLowerArm"); link("LeftLowerArm", "LeftHand")
+            link("UpperTorso", "RightUpperArm"); link("RightUpperArm", "RightLowerArm"); link("RightLowerArm", "RightHand")
+            link("LowerTorso", "LeftUpperLeg"); link("LeftUpperLeg", "LeftLowerLeg"); link("LeftLowerLeg", "LeftFoot")
+            link("LowerTorso", "RightUpperLeg"); link("RightUpperLeg", "RightLowerLeg"); link("RightLowerLeg", "RightFoot")
+        elseif part("Torso") then
+            link("Head", "Torso")
+            link("Torso", "Left Arm"); link("Torso", "Right Arm")
+            link("Torso", "Left Leg"); link("Torso", "Right Leg")
+        end
+        return list
+    end
+
     local function destroyDrawings(entry)
         local function kill(o) if o then pcall(function() o:Destroy() end) end end
         kill(entry.box); kill(entry.tracer)
         kill(entry.dot); kill(entry.hbBg); kill(entry.hbFill)
         if entry.corners then for _, l in ipairs(entry.corners) do kill(l) end end
+        if entry.bones then for _, l in ipairs(entry.bones) do kill(l) end end
     end
     local function hideDrawings(entry)
         if not entry then return end
@@ -3550,6 +3575,7 @@ local function buildESP(Window, Tab, IconSet)
         off(entry.box); off(entry.tracer)
         off(entry.dot); off(entry.hbBg); off(entry.hbFill)
         if entry.corners then for _, l in ipairs(entry.corners) do off(l) end end
+        if entry.bones then for _, l in ipairs(entry.bones) do off(l) end end
     end
 
     local function removePlayerESP(player)
@@ -3708,7 +3734,8 @@ local function buildESP(Window, Tab, IconSet)
         local wantTracer = flagVal("esp_tracer") == true
         local wantDot    = flagVal("esp_dot") == true
         local wantHealth = flagVal("esp_health") == true
-        local anyOn = wantBox or wantCorner or wantTracer or wantDot or wantHealth
+        local wantSkeleton = flagVal("esp_skeleton") == true
+        local anyOn = wantBox or wantCorner or wantTracer or wantDot or wantHealth or wantSkeleton
         if not anyOn or flagVal("esp_player") ~= true then
             for _, entry in pairs(espObjects) do hideDrawings(entry) end
             return
@@ -3727,9 +3754,10 @@ local function buildESP(Window, Tab, IconSet)
 
         local boxColor    = flagColor("esp_box_col", Color3.fromRGB(255, 255, 255))
         local cornerColor = flagColor("esp_corner_col", Color3.fromRGB(255, 255, 255))
-        local tracerColor = flagColor("esp_tracer_col", Color3.fromRGB(255, 0, 0))
+        local tracerColor = flagColor("esp_tracer_col", Color3.fromRGB(255, 255, 255))
         local dotColor    = flagColor("esp_dot_col", Color3.fromRGB(255, 0, 0))
         local healthColor = flagColor("esp_health_col", Color3.fromRGB(0, 255, 0))
+        local skeletonColor = flagColor("esp_skeleton_col", Color3.fromRGB(255, 255, 255))
 
         for _, player in ipairs(PlayerList) do
             if player ~= LocalPlayer then
@@ -3783,6 +3811,36 @@ local function buildESP(Window, Tab, IconSet)
                             end
                         elseif entry.corners then
                             for i = 1, 8 do if entry.corners[i] then entry.corners[i].Visible = false end end
+                        end
+
+                        -- Skeleton (bone lines between the rig's body parts)
+                        if wantSkeleton and entry.character then
+                            local pairsList = skeletonPairs(entry.character)
+                            if not entry.bones then entry.bones = {} end
+                            local bones = entry.bones
+                            for i = #bones + 1, #pairsList do bones[i] = newLine(skeletonColor) end
+                            for i = 1, #pairsList do
+                                local line = bones[i]
+                                if line then
+                                    local a, b = pairsList[i][1], pairsList[i][2]
+                                    local pa, oa = cam:WorldToViewportPoint(a.Position)
+                                    local pb, ob = cam:WorldToViewportPoint(b.Position)
+                                    if oa and ob then
+                                        line.From = Vector2.new(pa.X, pa.Y)
+                                        line.To = Vector2.new(pb.X, pb.Y)
+                                        line.Color = skeletonColor
+                                        line.Thickness = thick
+                                        line.Visible = true
+                                    elseif line.Visible then
+                                        line.Visible = false
+                                    end
+                                end
+                            end
+                            for i = #pairsList + 1, #bones do
+                                if bones[i] and bones[i].Visible then bones[i].Visible = false end
+                            end
+                        elseif entry.bones then
+                            for _, l in ipairs(entry.bones) do if l.Visible then l.Visible = false end end
                         end
 
                         -- Tracer (from the bottom-centre of the screen)
@@ -4923,57 +4981,6 @@ local function buildESP(Window, Tab, IconSet)
         end)
     end
 
-    -- ---------- Grey Sky (grey skybox only; no fog, no brightness change) ----------
-    -- Hides the existing Sky (and Atmosphere, so the grey isn't hazed over),
-    -- builds a flat grey skybox, then tints the sky grey. Lighting.Brightness is
-    -- deliberately left untouched and no Atmosphere is created.
-    local greySkySaved = nil
-    local greySkyObj = nil
-    local GREY_SKY_TEXTURE = "rbxassetid://600830446"
-    local function setGreySky(state)
-        if state then
-            if greySkySaved then return end
-            local saved = { SkyObjects = {}, Atmospheres = {} }
-            saved.Ambient = Lighting.Ambient
-            saved.OutdoorAmbient = Lighting.OutdoorAmbient
-            saved.ColorShift_Top = Lighting.ColorShift_Top
-            for _, child in ipairs(Lighting:GetChildren()) do
-                if child:IsA("Sky") then
-                    table.insert(saved.SkyObjects, child)
-                    child.Parent = nil
-                elseif child:IsA("Atmosphere") then
-                    table.insert(saved.Atmospheres, child)
-                    child.Parent = nil
-                end
-            end
-            greySkyObj = Instance.new("Sky")
-            greySkyObj.Name = "GreySky"
-            greySkyObj.SkyboxBk = GREY_SKY_TEXTURE
-            greySkyObj.SkyboxDn = GREY_SKY_TEXTURE
-            greySkyObj.SkyboxFt = GREY_SKY_TEXTURE
-            greySkyObj.SkyboxLf = GREY_SKY_TEXTURE
-            greySkyObj.SkyboxRt = GREY_SKY_TEXTURE
-            greySkyObj.SkyboxUp = GREY_SKY_TEXTURE
-            greySkyObj.CelestialBodiesShown = false
-            greySkyObj.Parent = Lighting
-            Lighting.Ambient = Color3.fromRGB(120, 120, 120)
-            Lighting.OutdoorAmbient = Color3.fromRGB(120, 120, 120)
-            Lighting.ColorShift_Top = Color3.fromRGB(128, 128, 128)
-            greySkySaved = saved
-        else
-            local saved = greySkySaved
-            if not saved then return end
-            if greySkyObj then greySkyObj:Destroy() end
-            greySkyObj = nil
-            Lighting.Ambient = saved.Ambient
-            Lighting.OutdoorAmbient = saved.OutdoorAmbient
-            Lighting.ColorShift_Top = saved.ColorShift_Top
-            for _, sky in ipairs(saved.SkyObjects) do sky.Parent = Lighting end
-            for _, atmo in ipairs(saved.Atmospheres) do atmo.Parent = Lighting end
-            greySkySaved = nil
-        end
-    end
-
     -- ---------- Reduce Streaming Distance ----------
     local savedStreamRadius = nil
     local function setReduceStreaming(state)
@@ -5029,8 +5036,11 @@ local function buildESP(Window, Tab, IconSet)
     espG:AddCheckbox({ Name = "Corner Box", Flag = "esp_corner", Notify = false,
         Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_corner_col",
         Callback = function(v) if ready then updateESPDrawings() end end })
+    espG:AddCheckbox({ Name = "Skeleton", Flag = "esp_skeleton", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_skeleton_col",
+        Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Tracers", Flag = "esp_tracer", Notify = false,
-        Color = Color3.fromRGB(255, 0, 0), ColorFlag = "esp_tracer_col",
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_tracer_col",
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Dots", Flag = "esp_dot", Notify = false,
         Color = Color3.fromRGB(255, 0, 0), ColorFlag = "esp_dot_col",
@@ -5084,8 +5094,6 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setNoGrass(v) end end })
     fpsG:AddCheckbox({ Name = "Disable Fire Effects", Flag = "perf_noemitters", Notify = false,
         Callback = function(v) if ready then setRemoveEmitters(v) end end })
-    fpsG:AddCheckbox({ Name = "Grey Sky", Flag = "perf_greysky", Notify = false,
-        Callback = function(v) if ready then setGreySky(v) end end })
 
     local cullG = perfSub:AddGroup("CULLING", IconSet.hammer, "Right", 320)
     cullG:AddCheckbox({ Name = "Uncap FPS", Flag = "perf_uncapfps", Notify = false,

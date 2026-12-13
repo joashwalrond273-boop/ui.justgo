@@ -4850,6 +4850,7 @@ local function buildESP(Window, Tab, IconSet)
     -- ---------- Disable Atmosphere (+ flat grey sky) ----------
     local GreySkySaved, GreySkyLight, GreySkyCreated = nil, nil, false
     local function GreySkyOn(lighting)
+        if GreySkySaved then return end -- already grey; don't double-save
         local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
         local grey = Color3.fromRGB(128, 128, 128)
         local sky = lighting:FindFirstChildOfClass("Sky")
@@ -4920,6 +4921,13 @@ local function buildESP(Window, Tab, IconSet)
                 if clouds and savedClouds ~= nil then clouds.Enabled = savedClouds; savedClouds = nil end
                 GreySkyOff(Lighting)
             end
+        end)
+    end
+
+    -- ---------- Grey Sky (sky only; leaves Atmosphere untouched) ----------
+    local function setGreySky(state)
+        pcall(function()
+            if state then GreySkyOn(Lighting) else GreySkyOff(Lighting) end
         end)
     end
 
@@ -5033,6 +5041,8 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setNoGrass(v) end end })
     fpsG:AddCheckbox({ Name = "Disable Fire Effects", Flag = "perf_noemitters", Notify = false,
         Callback = function(v) if ready then setRemoveEmitters(v) end end })
+    fpsG:AddCheckbox({ Name = "Grey Sky", Flag = "perf_greysky", Notify = false,
+        Callback = function(v) if ready then setGreySky(v) end end })
 
     local cullG = perfSub:AddGroup("CULLING", IconSet.hammer, "Right", 320)
     cullG:AddCheckbox({ Name = "Uncap FPS", Flag = "perf_uncapfps", Notify = false,

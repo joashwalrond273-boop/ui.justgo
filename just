@@ -3989,6 +3989,9 @@ local function buildESP(Window, Tab, IconSet)
             addCircle(math.max(1, size * 0.4), true)
         elseif style == "Circle" then
             addCircle(size, false)
+        elseif style == "Circle + Dot" then
+            addCircle(size, false)
+            addCircle(math.max(1, size * 0.25), true)
         elseif style == "X" then
             addLine(cx - (gap + size) * u, cy - (gap + size) * u, cx - gap * u, cy - gap * u)
             addLine(cx + gap * u, cy + gap * u, cx + (gap + size) * u, cy + (gap + size) * u)
@@ -3997,6 +4000,41 @@ local function buildESP(Window, Tab, IconSet)
         elseif style == "Arrow" then
             addLine(cx - size, cy + size, cx, cy - size)
             addLine(cx, cy - size, cx + size, cy + size)
+        elseif style == "Chevron" then
+            addLine(cx - size, cy + size * 0.6, cx, cy - size * 0.6)
+            addLine(cx, cy - size * 0.6, cx + size, cy + size * 0.6)
+        elseif style == "Square" then
+            local s = gap + size
+            addLine(cx - s, cy - s, cx + s, cy - s)
+            addLine(cx + s, cy - s, cx + s, cy + s)
+            addLine(cx + s, cy + s, cx - s, cy + s)
+            addLine(cx - s, cy + s, cx - s, cy - s)
+        elseif style == "Diamond" then
+            local s = gap + size
+            addLine(cx, cy - s, cx + s, cy)
+            addLine(cx + s, cy, cx, cy + s)
+            addLine(cx, cy + s, cx - s, cy)
+            addLine(cx - s, cy, cx, cy - s)
+        elseif style == "Brackets" then
+            local s = gap + size
+            local t = math.max(2, size * 0.5)
+            addLine(cx - s, cy - s, cx - s + t, cy - s)
+            addLine(cx - s, cy - s, cx - s, cy - s + t)
+            addLine(cx + s, cy - s, cx + s - t, cy - s)
+            addLine(cx + s, cy - s, cx + s, cy - s + t)
+            addLine(cx - s, cy + s, cx - s + t, cy + s)
+            addLine(cx - s, cy + s, cx - s, cy + s - t)
+            addLine(cx + s, cy + s, cx + s - t, cy + s)
+            addLine(cx + s, cy + s, cx + s, cy + s - t)
+        elseif style == "T-Style" then
+            addLine(cx - size, cy - gap - size, cx + size, cy - gap - size)
+            addLine(cx, cy - gap - size, cx, cy + gap + size)
+        elseif style == "Cross + Circle" then
+            addLine(cx, cy - gap - size, cx, cy - gap)
+            addLine(cx, cy + gap, cx, cy + gap + size)
+            addLine(cx - gap - size, cy, cx - gap, cy)
+            addLine(cx + gap, cy, cx + gap + size, cy)
+            addCircle(size, false)
         elseif style == "Cross + Dot" then
             addLine(cx, cy - gap - size, cx, cy - gap)
             addLine(cx, cy + gap, cx, cy + gap + size)
@@ -4059,6 +4097,9 @@ local function buildESP(Window, Tab, IconSet)
             if flagVal("ks_killchar") then killLocalCharacter() end
         end)
     end
+    -- Exposed so the host script's Kill Character toggle (Players tab -> Player)
+    -- can drive it without duplicating the kill logic.
+    Library.KillCharacter = setKillCharacter
 
     -- ---------- Show Speed ----------
     local SPEED_LIMIT = 22.4
@@ -5156,27 +5197,6 @@ local function buildESP(Window, Tab, IconSet)
     -- ============================================================
     -- UI
     -- ============================================================
-    -- CURSOR (centered crosshair; own subtab above Player)
-    local cursorSub = Tab:AddSubtab("Cursor")
-    local crossG = cursorSub:AddGroup("CURSOR", IconSet.crosshairs, "Left", 200)
-    crossG:AddCheckbox({ Name = "Enabled", Flag = "esp_cross", Notify = false,
-        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_cross_col",
-        Callback = function(v) if ready then toggleCrosshair(v) end end })
-    crossG:AddDropdown({ Name = "Style", Items = { "Cross", "Dot", "X", "Circle", "Arrow", "Cross + Dot" }, Default = "Cross", Flag = "esp_cross_style",
-        Callback = function() if ready then updateCrosshair() end end })
-    crossG:AddSlider({ Name = "Size", Min = 1, Max = 40, Default = 8, Flag = "esp_cross_size",
-        Callback = function() if ready then updateCrosshair() end end })
-    crossG:AddSlider({ Name = "Gap", Min = 0, Max = 20, Default = 4, Flag = "esp_cross_gap",
-        Callback = function() if ready then updateCrosshair() end end })
-    crossG:AddSlider({ Name = "Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_cross_thick",
-        Callback = function() if ready then updateCrosshair() end end })
-
-    -- KILLSWITCH (own subtab above Player)
-    local killSub = Tab:AddSubtab("Killswitch")
-    local killG = killSub:AddGroup("KILLSWITCH", IconSet.dagger, "Left", 120)
-    killG:AddCheckbox({ Name = "Kill Character", Flag = "ks_killchar", Notify = false,
-        Callback = function(v) if ready then setKillCharacter(v) end end })
-
     local playerSub = Tab:AddSubtab("Player")
     local espG = playerSub:AddGroup("PLAYER ESP", IconSet.ghost, "Left", 150)
     espG:AddCheckbox({ Name = "Enabled", Flag = "esp_player", Notify = false,
@@ -5210,23 +5230,21 @@ local function buildESP(Window, Tab, IconSet)
     espG:AddSlider({ Name = "Box Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_box_thick",
         Callback = function(v) if ready then updateESPDrawings() end end })
 
-    -- ENVIRONMENT (moved into the Player subtab, right of the Player ESP)
-    local envG = playerSub:AddGroup("ENVIRONMENT", IconSet.pallet, "Right", 260)
-    local selectTimeDD
-    envG:AddSlider({ Name = "Control The Hours", Min = 0, Max = 24, Default = 12, Decimals = 1, Flag = "espenv_hours",
-        Callback = function(v)
-            if not ready then return end
-            if selectTimeDD then selectTimeDD:Set("Default") end
-            applyClockTime(v)
-        end })
-    envG:AddCheckbox({ Name = "Clear Weather", Flag = "espenv_clearweather", Notify = false,
-        Callback = function(v) if ready then applyClearWeather(v) end end })
-    envG:AddCheckbox({ Name = "Full Bright", Flag = "espenv_fullbright", Notify = false,
-        Callback = function(v) if ready then applyFullBright(v); RefreshLighting() end end })
-    selectTimeDD = envG:AddDropdown({ Name = "Select Time", Items = { "Default", "Always Day", "Midday", "Always Night" }, Default = "Default", Flag = "espenv_time",
-        Callback = function(v) if ready then applySelectTime(v) end end })
+    -- CURSOR (centered crosshair; sits above the Admin alert panel)
+    local crossG = playerSub:AddGroup("CURSOR", IconSet.crosshairs, "Right", 220)
+    crossG:AddCheckbox({ Name = "Enabled", Flag = "esp_cross", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_cross_col",
+        Callback = function(v) if ready then toggleCrosshair(v) end end })
+    crossG:AddDropdown({ Name = "Style", Items = { "Cross", "Dot", "X", "Circle", "Cross + Dot", "Circle + Dot", "Cross + Circle", "Square", "Diamond", "Brackets", "Chevron", "T-Style" }, Default = "Cross", Flag = "esp_cross_style",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Size", Min = 1, Max = 40, Default = 8, Flag = "esp_cross_size",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Gap", Min = 0, Max = 20, Default = 4, Flag = "esp_cross_gap",
+        Callback = function() if ready then updateCrosshair() end end })
+    crossG:AddSlider({ Name = "Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_cross_thick",
+        Callback = function() if ready then updateCrosshair() end end })
 
-    -- ADMIN ALERT (sits directly under the Environment panel)
+    -- ADMIN ALERT (sits below the Cursor panel)
     local admG = playerSub:AddGroup("Admin alert", IconSet.crown, "Right", 150)
     admG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
         Callback = function(v) if ready then setAdminCham(v) end end })
@@ -5249,6 +5267,22 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setNoGrass(v) end end })
     fpsG:AddCheckbox({ Name = "Disable Fire Effects", Flag = "perf_noemitters", Notify = false,
         Callback = function(v) if ready then setRemoveEmitters(v) end end })
+
+    -- ENVIRONMENT (moved here from the Player subtab; sits above Culling)
+    local envG = perfSub:AddGroup("ENVIRONMENT", IconSet.pallet, "Right", 260)
+    local selectTimeDD
+    envG:AddSlider({ Name = "Control The Hours", Min = 0, Max = 24, Default = 12, Decimals = 1, Flag = "espenv_hours",
+        Callback = function(v)
+            if not ready then return end
+            if selectTimeDD then selectTimeDD:Set("Default") end
+            applyClockTime(v)
+        end })
+    envG:AddCheckbox({ Name = "Clear Weather", Flag = "espenv_clearweather", Notify = false,
+        Callback = function(v) if ready then applyClearWeather(v) end end })
+    envG:AddCheckbox({ Name = "Full Bright", Flag = "espenv_fullbright", Notify = false,
+        Callback = function(v) if ready then applyFullBright(v); RefreshLighting() end end })
+    selectTimeDD = envG:AddDropdown({ Name = "Select Time", Items = { "Default", "Always Day", "Midday", "Always Night" }, Default = "Default", Flag = "espenv_time",
+        Callback = function(v) if ready then applySelectTime(v) end end })
 
     local cullG = perfSub:AddGroup("CULLING", IconSet.hammer, "Right", 320)
     cullG:AddCheckbox({ Name = "Uncap FPS", Flag = "perf_uncapfps", Notify = false,

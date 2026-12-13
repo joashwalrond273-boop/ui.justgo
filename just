@@ -873,8 +873,8 @@ function Library:CreateWindow(cfg)
             -- Long, gently decelerating tweens so the menu eases in smoothly
             -- instead of snapping; the scale settles last on a soft ease-out.
             Tween(main, .7, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-            Tween(main, 1, { Position = home }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-            Tween(uiScale, 1.05, { Scale = effScale() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out).Completed:Connect(function()
+            Tween(main, .7, { Position = home }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            Tween(uiScale, .7, { Scale = effScale() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out).Completed:Connect(function()
                 menuAnimating = false
             end)
         else
@@ -1057,41 +1057,6 @@ function Library:CreateWindow(cfg)
         })
     end
 
-    -- Edge lightning: a red, jagged bolt that races around the entire menu border.
-    local lightningStroke = New("UIStroke", {
-        Color = Color3.fromRGB(255, 45, 45), Transparency = 0.1, Thickness = 2,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
-    })
-    local lightningGrad = New("UIGradient", {
-        Rotation = 0,
-        Color = ColorSequence.new(Color3.fromRGB(255, 45, 45)),
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0.00, 0.97),
-            NumberSequenceKeypoint.new(0.14, 0.97),
-            NumberSequenceKeypoint.new(0.16, 0.00),
-            NumberSequenceKeypoint.new(0.18, 0.97),
-            NumberSequenceKeypoint.new(0.44, 0.97),
-            NumberSequenceKeypoint.new(0.46, 0.00),
-            NumberSequenceKeypoint.new(0.48, 0.97),
-            NumberSequenceKeypoint.new(0.72, 0.97),
-            NumberSequenceKeypoint.new(0.74, 0.00),
-            NumberSequenceKeypoint.new(0.76, 0.97),
-            NumberSequenceKeypoint.new(1.00, 0.97),
-        }),
-        Parent = lightningStroke,
-    })
-    task.spawn(function()
-        local clock = 0
-        while menuBg.Parent do
-            clock += task.wait(0.02)
-            lightningGrad.Rotation = (clock * 320) % 360
-            -- Crackle: the bolt flickers and its stroke width jumps about
-            local flicker = math.abs(math.sin(clock * 21.0)) * math.abs(math.cos(clock * 7.3))
-            lightningStroke.Transparency = 0.05 + (1 - flicker) * 0.4
-            lightningStroke.Thickness = 1.6 + flicker * 2.4
-        end
-    end)
-
     -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
     do
         local menuCorner = menuBg:FindFirstChildOfClass("UICorner")
@@ -1105,57 +1070,6 @@ function Library:CreateWindow(cfg)
                 end
             end)
         end
-    end
-
-    -- Twinkling stars. The main menu wears them for the Violet theme, and every
-    -- group box ("menu") panel gets its own starfield so the panels twinkle too.
-    -- They all share a single tick loop.
-    local starFields = {}
-    local function makeStarField(parent, cornerRadius, count, maxSize)
-        local frame = New("Frame", {
-            Name = "ThemeStars", Size = UDim2.fromOffset(0, 0), Position = UDim2.fromOffset(0, 0),
-            BackgroundTransparency = 1, ZIndex = 0, ClipsDescendants = true, Visible = false, Parent = parent,
-        }, { Corner(cornerRadius) })
-        local stars = {}
-        for i = 1, count do
-            local size = math.random(1, maxSize or 3)
-            local s = New("Frame", {
-                Size = UDim2.fromOffset(size, size),
-                Position = UDim2.fromScale(math.random(), math.random()),
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-                BackgroundTransparency = math.random(20, 70) / 100,
-                BorderSizePixel = 0, Parent = frame,
-            }, { Corner(100) })
-            table.insert(stars, { obj = s, phase = math.random() * math.pi * 2, speed = 0.6 + math.random() * 1.4 })
-        end
-        -- Match the panel's rendered size with offsets, so the starfield never
-        -- fights an AutomaticSize parent (a scale-sized child would).
-        local function fit() frame.Size = UDim2.fromOffset(parent.AbsoluteSize.X, parent.AbsoluteSize.Y) end
-        fit()
-        parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-        table.insert(starFields, { frame = frame, stars = stars })
-        return frame
-    end
-
-    local starField = makeStarField(menuBg, CORNER, 70, 3)
-    task.spawn(function()
-        local clock = 0
-        while menuBg.Parent do
-            clock += task.wait(0.1)
-            for _, sf in ipairs(starFields) do
-                if sf.frame.Parent and sf.frame.Visible then
-                    for _, st in ipairs(sf.stars) do
-                        local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
-                        st.obj.BackgroundTransparency = 0.85 - tw * 0.7
-                    end
-                end
-            end
-        end
-    end)
-
-    -- Show or hide every starfield at once (driven by the active theme).
-    local function setStarsVisible(on)
-        for _, sf in ipairs(starFields) do sf.frame.Visible = on and true or false end
     end
 
     local currentTheme = "Crimson"
@@ -1218,8 +1132,6 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- Only the Violet theme shows the twinkling starfields (main menu + panels).
-        setStarsVisible(name == "Violet")
         -- Violet and Cyberpunk ship with the Sci-Fi font.
         if (name == "Violet" or name == "Cyberpunk") and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
@@ -2168,9 +2080,6 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Violet theme: give the panel its own twinkling starfield behind
-                -- the contents (ZIndex 0 keeps it under the rows).
-                makeStarField(box, 14, 40, 2)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {

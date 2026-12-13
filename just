@@ -4849,6 +4849,9 @@ local function buildESP(Window, Tab, IconSet)
 
     -- ---------- Disable Atmosphere (+ flat grey sky) ----------
     local GreySkySaved, GreySkyLight, GreySkyCreated = nil, nil, false
+    -- A blank white texture, tinted grey by the ColorShift_* values below.
+    -- Empty face strings render nothing, which is why the sky never went grey.
+    local GREY_SKY_TEXTURE = "rbxassetid://600830446"
     local function GreySkyOn(lighting)
         if GreySkySaved then return end -- already grey; don't double-save
         local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
@@ -4863,7 +4866,7 @@ local function buildESP(Window, Tab, IconSet)
         local savedFaces = {}
         for _, face in ipairs(faces) do
             savedFaces[face] = sky[face]
-            sky[face] = ""
+            sky[face] = GREY_SKY_TEXTURE
         end
         GreySkySaved = { sky = sky, faces = savedFaces, bodies = sky.CelestialBodiesShown, stars = sky.StarCount }
         sky.CelestialBodiesShown = false

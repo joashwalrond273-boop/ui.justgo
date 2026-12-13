@@ -866,13 +866,15 @@ function Library:CreateWindow(cfg)
             baseScale = computeScale()
             main.Visible = true
             main.GroupTransparency = 1
-            uiScale.Scale = effScale() * 0.88
+            uiScale.Scale = effScale() * 0.86
             -- Rise into place from a little below, keeping the user's drag position.
             local home = main.Position
-            main.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 34)
-            Tween(main, .5, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-            Tween(main, .8, { Position = home }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-            Tween(uiScale, .85, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
+            main.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 46)
+            -- Long, gently decelerating tweens so the menu eases in smoothly
+            -- instead of snapping; the scale settles last on a soft ease-out.
+            Tween(main, .7, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+            Tween(main, 1, { Position = home }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            Tween(uiScale, 1.05, { Scale = effScale() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out).Completed:Connect(function()
                 menuAnimating = false
             end)
         else
@@ -1105,37 +1107,55 @@ function Library:CreateWindow(cfg)
         end
     end
 
-    -- Violet-only starfield: softly twinkling stars that fill the menu
-    -- background. Hidden unless the Violet theme is active.
-    local starField = New("Frame", {
-        Name = "ThemeStars", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-        ClipsDescendants = true, Visible = false, Parent = menuBg,
-    }, { Corner(CORNER) })
-    do
+    -- Twinkling stars. The main menu wears them for the Violet theme, and every
+    -- group box ("menu") panel gets its own starfield so the panels twinkle too.
+    -- They all share a single tick loop.
+    local starFields = {}
+    local function makeStarField(parent, cornerRadius, count, maxSize)
+        local frame = New("Frame", {
+            Name = "ThemeStars", Size = UDim2.fromOffset(0, 0), Position = UDim2.fromOffset(0, 0),
+            BackgroundTransparency = 1, ZIndex = 0, ClipsDescendants = true, Visible = false, Parent = parent,
+        }, { Corner(cornerRadius) })
         local stars = {}
-        for i = 1, 70 do
-            local size = math.random(1, 3)
+        for i = 1, count do
+            local size = math.random(1, maxSize or 3)
             local s = New("Frame", {
                 Size = UDim2.fromOffset(size, size),
                 Position = UDim2.fromScale(math.random(), math.random()),
                 BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                 BackgroundTransparency = math.random(20, 70) / 100,
-                BorderSizePixel = 0, Parent = starField,
+                BorderSizePixel = 0, Parent = frame,
             }, { Corner(100) })
             table.insert(stars, { obj = s, phase = math.random() * math.pi * 2, speed = 0.6 + math.random() * 1.4 })
         end
-        task.spawn(function()
-            local clock = 0
-            while starField.Parent do
-                clock += task.wait(0.1)
-                if starField.Visible then
-                    for _, st in ipairs(stars) do
+        -- Match the panel's rendered size with offsets, so the starfield never
+        -- fights an AutomaticSize parent (a scale-sized child would).
+        local function fit() frame.Size = UDim2.fromOffset(parent.AbsoluteSize.X, parent.AbsoluteSize.Y) end
+        fit()
+        parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+        table.insert(starFields, { frame = frame, stars = stars })
+        return frame
+    end
+
+    local starField = makeStarField(menuBg, CORNER, 70, 3)
+    task.spawn(function()
+        local clock = 0
+        while menuBg.Parent do
+            clock += task.wait(0.1)
+            for _, sf in ipairs(starFields) do
+                if sf.frame.Parent and sf.frame.Visible then
+                    for _, st in ipairs(sf.stars) do
                         local tw = (math.sin(clock * st.speed + st.phase) + 1) * 0.5
                         st.obj.BackgroundTransparency = 0.85 - tw * 0.7
                     end
                 end
             end
-        end)
+        end
+    end)
+
+    -- Show or hide every starfield at once (driven by the active theme).
+    local function setStarsVisible(on)
+        for _, sf in ipairs(starFields) do sf.frame.Visible = on and true or false end
     end
 
     local currentTheme = "Crimson"
@@ -1198,8 +1218,8 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- Only the Violet theme shows the twinkling background starfield.
-        if starField then starField.Visible = (name == "Violet") end
+        -- Only the Violet theme shows the twinkling starfields (main menu + panels).
+        setStarsVisible(name == "Violet")
         -- Violet and Cyberpunk ship with the Sci-Fi font.
         if (name == "Violet" or name == "Cyberpunk") and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
@@ -2148,6 +2168,9 @@ function Library:CreateWindow(cfg)
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                -- Violet theme: give the panel its own twinkling starfield behind
+                -- the contents (ZIndex 0 keeps it under the rows).
+                makeStarField(box, 14, 40, 2)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -3755,7 +3778,7 @@ local function buildESP(Window, Tab, IconSet)
         local boxColor    = flagColor("esp_box_col", Color3.fromRGB(255, 255, 255))
         local cornerColor = flagColor("esp_corner_col", Color3.fromRGB(255, 255, 255))
         local tracerColor = flagColor("esp_tracer_col", Color3.fromRGB(255, 255, 255))
-        local dotColor    = flagColor("esp_dot_col", Color3.fromRGB(255, 0, 0))
+        local dotColor    = flagColor("esp_dot_col", Color3.fromRGB(255, 255, 255))
         local healthColor = flagColor("esp_health_col", Color3.fromRGB(0, 255, 0))
         local skeletonColor = flagColor("esp_skeleton_col", Color3.fromRGB(255, 255, 255))
 
@@ -4069,8 +4092,9 @@ local function buildESP(Window, Tab, IconSet)
         track("ESP_CrossLoop", LoopConnect(updateCrosshair))
     end
 
-    -- ---------- Killswitch ----------
-    local killswitchConn = nil
+    -- ---------- Kill Character (fires once, from the host's button) ----------
+    -- Exposed so the host script's Kill Character button (Players tab -> Player)
+    -- can drive it without duplicating the kill logic.
     local function killLocalCharacter()
         local char = LocalPlayer.Character
         if not char then return end
@@ -4087,19 +4111,7 @@ local function buildESP(Window, Tab, IconSet)
             end
         end
     end
-
-    local function setKillCharacter(state)
-        if killswitchConn then killswitchConn:Disconnect(); killswitchConn = nil end
-        if not state then return end
-        killLocalCharacter()
-        killswitchConn = LocalPlayer.CharacterAdded:Connect(function()
-            task.wait(0.2)
-            if flagVal("ks_killchar") then killLocalCharacter() end
-        end)
-    end
-    -- Exposed so the host script's Kill Character toggle (Players tab -> Player)
-    -- can drive it without duplicating the kill logic.
-    Library.KillCharacter = setKillCharacter
+    Library.KillCharacter = killLocalCharacter
 
     -- ---------- Show Speed ----------
     local SPEED_LIMIT = 22.4
@@ -5218,7 +5230,7 @@ local function buildESP(Window, Tab, IconSet)
         Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_tracer_col",
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Dots", Flag = "esp_dot", Notify = false,
-        Color = Color3.fromRGB(255, 0, 0), ColorFlag = "esp_dot_col",
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_dot_col",
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Health Bar", Flag = "esp_health", Notify = false,
         Color = Color3.fromRGB(0, 255, 0), ColorFlag = "esp_health_col",
@@ -5299,10 +5311,10 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setBlockRemoteSpam(v) end end })
     cullG:AddCheckbox({ Name = "Ping Spoofer", Flag = "perf_ping", Notify = false,
         Callback = function(v) if ready then setPingSpoofer(v) end end })
-    cullG:AddCheckbox({ Name = "Boost Performance", Flag = "perf_lowgraphics", Notify = false,
-        Callback = function(v) if ready then setBoost() end end })
 
     local nolagG = perfSub:AddGroup("NO LAG CONFIG", IconSet.pallet, "Left", 230)
+    nolagG:AddCheckbox({ Name = "Boost Performance", Flag = "perf_lowgraphics", Notify = false,
+        Callback = function(v) if ready then setBoost() end end })
     nolagG:AddCheckbox({ Name = "Disable Atmosphere", Flag = "nl_atmosphere", Notify = false,
         Callback = function(v) if ready then setDisableAtmosphere(v) end end })
     nolagG:AddCheckbox({ Name = "Reduce Streaming Distance", Flag = "nl_streaming", Notify = false,

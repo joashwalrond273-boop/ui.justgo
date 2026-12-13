@@ -1906,24 +1906,8 @@ function Library:CreateWindow(cfg)
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
-            -- Tap feedback: the button flashes bright, a shock-wave ring ripples
-            -- out of it, the border flares, and the icon pops as the tab takes over.
-            btn.BackgroundTransparency = 0.05
-            Tween(btn, .45, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
-            ring.Transparency = 0
-            Tween(ring, .5, { Transparency = 0.85 }, Enum.EasingStyle.Quint)
-            local wave = New("Frame", {
-                Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
-                ZIndex = 0, Parent = btn,
-            }, { Corner(100), Stroke(Theme.Accent, 0.15) })
-            local waveStroke = wave:FindFirstChildOfClass("UIStroke")
-            Tween(wave, .55, { Size = UDim2.fromOffset(132, 132) }, Enum.EasingStyle.Quint)
-            if waveStroke then Tween(waveStroke, .55, { Transparency = 1, Thickness = 3 }, Enum.EasingStyle.Quint) end
-            task.delay(.6, function() if wave.Parent then wave:Destroy() end end)
+            btn.BackgroundTransparency = 0.45
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            btnScale.Scale = 0.82
-            Tween(btnScale, .5, { Scale = 1 }, Enum.EasingStyle.Back)
             tabTitle.TextTransparency = 1
             tabTitle.Text = Tab.Name
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
@@ -2069,10 +2053,7 @@ function Library:CreateWindow(cfg)
                     end
                     Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 end
-                -- Same look as the tab bubble: a chasing light band on the border.
                 local boxStroke = Stroke(Theme.Border, 0.78)
-                makeGlow(boxStroke)
-                table.insert(boxPulses, boxStroke)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,

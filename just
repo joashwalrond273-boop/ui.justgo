@@ -3805,13 +3805,11 @@ local function buildESP(Window, Tab, IconSet)
     --   3) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
     --   4) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
     local ADMIN_SPEED_LIMIT = 22.4
-    local ADMIN_ROW_H   = 12                           -- box height (px at full size)
+    local ADMIN_ROW_H   = 14                           -- box height
     local ADMIN_GAP     = 3                            -- space between the boxes
-    local ADMIN_WIDTH   = 120                          -- box width (px at full size)
-    local ADMIN_TEXT    = 10                           -- text size (px at full size)
+    local ADMIN_WIDTH   = 135                          -- box width
+    local ADMIN_TEXT    = 11                           -- text size
     local ADMIN_BOX_TR  = 0.55                         -- "slightly transparent" black
-    local ADMIN_REF_DIST = 40                          -- full size within this range
-    local ADMIN_MIN_F    = 0.5                         -- smallest size scale (far away)
     local ADMIN_MAX_DIST = 200                         -- only shown within this range (studs)
     local ADMIN_GREEN  = Color3.fromRGB(0, 230, 90)
     local ADMIN_RED    = Color3.fromRGB(255, 60, 60)
@@ -3909,32 +3907,6 @@ local function buildESP(Window, Tab, IconSet)
         return row
     end
 
-    -- Size the box stack for the current distance: full size within
-    -- ADMIN_REF_DIST, then shrink with distance so the boxes keep a constant
-    -- in-world look instead of staying a fixed pixel size and looking oversized
-    -- above far-away players.
-    local function applyAdminLayout(entry, factor)
-        local w   = ADMIN_WIDTH * factor
-        local rh  = ADMIN_ROW_H * factor
-        local gap = ADMIN_GAP * factor
-        local ts  = math.max(7, math.floor(ADMIN_TEXT * factor + 0.5))
-        local total = rh * 4 + gap * 3
-
-        local bb = entry.billboard
-        local bsize = UDim2.fromOffset(w, total)
-        if bb.Size ~= bsize then bb.Size = bsize end
-
-        local rows = entry.rows
-        for i = 1, 4 do
-            local row = rows[i]
-            local pos = UDim2.fromOffset(0, (i - 1) * (rh + gap))
-            local rsz = UDim2.fromOffset(w, rh)
-            if row.Position ~= pos then row.Position = pos end
-            if row.Size ~= rsz then row.Size = rsz end
-            if row.TextSize ~= ts then row.TextSize = ts end
-        end
-    end
-
     local function getOrCreateAdmin(player)
         if player == LocalPlayer then return nil end
         local char = player.Character
@@ -3956,7 +3928,7 @@ local function buildESP(Window, Tab, IconSet)
         billboard.Name = "NEVERLOSE_AdminCheck"
         billboard.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H * 4 + ADMIN_GAP * 3)
         -- Sits above the Player ESP name tag (which uses StudsOffset 3.2).
-        billboard.StudsOffset = Vector3.new(0, 5.0, 0)
+        billboard.StudsOffset = Vector3.new(0, 5.8, 0)
         billboard.AlwaysOnTop = true
         billboard.Adornee = root
         billboard.MaxDistance = ADMIN_MAX_DIST
@@ -4002,12 +3974,6 @@ local function buildESP(Window, Tab, IconSet)
                     local inRange = dist <= maxDist
                     if entry.billboard.Enabled ~= inRange then entry.billboard.Enabled = inRange end
                     if inRange then
-                        -- Keep a distance-independent look: full size within
-                        -- ADMIN_REF_DIST, then shrink so the boxes do not blow
-                        -- up on screen as the player gets farther away.
-                        local factor = math.clamp(ADMIN_REF_DIST / math.max(dist, 1), ADMIN_MIN_F, 1)
-                        applyAdminLayout(entry, factor)
-
                         local v = root.AssemblyLinearVelocity
                         local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
                         if speed > entry.maxSpeed then entry.maxSpeed = speed end

@@ -3325,15 +3325,31 @@ function Library:CreateWindow(cfg)
                     New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
                 })
 
-                local rowH, btnS, gapB, padR = 56, 32, 8, 8
-                local hpW, studsW = 126, 84
+                local rowH, btnS, gapB, padR = 72, 38, 8, 10
+                local avSize = 52
+                local hpW, studsW, idW = 110, 76, 108
                 -- Space the right-hand cluster eats, measured from the row edge
-                -- (health, star, teleport, eye, studs) so the name can be sized.
-                local reserve = padR + hpW + gapB + (btnS + gapB) * 3 + studsW + 10
-                local nameX = 8 + 40 + 10
+                -- (id bubble, studs, star, teleport, eye, health) so the name can
+                -- be sized against what is left.
+                local clusterR = padR + hpW + gapB + (btnS + gapB) * 3
+                local btnR = padR + hpW + gapB          -- right edge of the star (leftmost action button)
+                local reserve = clusterR + studsW + gapB + idW
+                local nameX = 12 + avSize + 12
                 local avatarCache = {}
+                -- Colour sequence for the avatar ring: a single bright band on top of
+                -- the accent, so spinning its gradient looks like a streak chasing
+                -- around the profile picture.
+                local function ringColors()
+                    local a = Theme.Accent
+                    return ColorSequence.new({
+                        ColorSequenceKeypoint.new(0.00, a),
+                        ColorSequenceKeypoint.new(0.18, a:Lerp(Color3.new(1, 1, 1), 0.85)),
+                        ColorSequenceKeypoint.new(0.36, a),
+                        ColorSequenceKeypoint.new(1.00, a),
+                    })
+                end
 
-                local pinned, rows, query = {}, {}, ""
+                local pinned, rows, query, ordered = {}, {}, "", {}
                 -- Pin state can be owned by the host (so favourites persist across
                 -- sessions); when o.IsPinned is supplied we defer to it, otherwise
                 -- the panel keeps its own set.
@@ -3387,11 +3403,41 @@ function Library:CreateWindow(cfg)
                         BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = list,
                     }, { Corner(12), Stroke(Theme.Border, 0.85) })
 
-                    -- avatar
+                    -- avatar with a ring whose gradient is spun, so a bright streak
+                    -- keeps chasing around the profile picture.
+                    local avStroke = Stroke(Theme.Accent, 0.25)
+                    avStroke.Thickness = 2
                     local av = New("Frame", {
-                        Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(8, (rowH - 40) / 2),
+                        Size = UDim2.fromOffset(avSize, avSize), Position = UDim2.fromOffset(12, (rowH - avSize) / 2),
                         BackgroundColor3 = Theme.Button, Parent = row,
-                    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
+                    }, { Corner(100), avStroke })
+                    local avRing = New("UIGradient", {
+                        Color = ringColors(),
+                        Rotation = 0,
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0.00, 0.5),
+                            NumberSequenceKeypoint.new(0.18, 0.0),
+                            NumberSequenceKeypoint.new(0.36, 0.5),
+                            NumberSequenceKeypoint.new(1.00, 0.5),
+                        }),
+                        Parent = avStroke,
+                    })
+                    task.spawn(function()
+                        -- Rows are rebuilt constantly, so the ring is NOT registered in the
+                        -- global theme-gradient list (that would grow without bound). It
+                        -- instead re-reads the accent here, picking up theme changes within
+                        -- one frame, and exits as soon as the row is destroyed.
+                        local rot, lastAccent = 0, Theme.Accent
+                        while av.Parent do
+                            if Theme.Accent ~= lastAccent then
+                                lastAccent = Theme.Accent
+                                avRing.Color = ringColors()
+                            end
+                            avRing.Rotation = rot
+                            rot = (rot + 3.2) % 360
+                            task.wait(0.03)
+                        end
+                    end)
                     local avImg = New("ImageLabel", {
                         Size = UDim2.new(1, -3, 1, -3), AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
                         BackgroundTransparency = 1, Image = "", Parent = av,
@@ -3411,17 +3457,29 @@ function Library:CreateWindow(cfg)
                     end
 
                     -- name / @username
-                    Label({ Text = entry.DisplayName or entry.Name or "?", Font = Theme.FontBold, TextSize = 15,
-                        TextColor3 = Theme.Text, Size = UDim2.new(1, -(nameX + reserve), 0, 18),
-                        Position = UDim2.fromOffset(nameX, 10), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
-                    Label({ Text = "@" .. tostring(entry.Name or "?"), Font = Theme.Font, TextSize = 12,
-                        TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -(nameX + reserve), 0, 14),
-                        Position = UDim2.fromOffset(nameX, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+                    Label({ Text = entry.DisplayName or entry.Name or "?", Font = Theme.FontBold, TextSize = 16,
+                        TextColor3 = Theme.Text, Size = UDim2.new(1, -(nameX + reserve), 0, 19),
+                        Position = UDim2.fromOffset(nameX, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+                    Label({ Text = "@" .. tostring(entry.Name or "?"), Font = Theme.Font, TextSize = 13,
+                        TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -(nameX + reserve), 0, 15),
+                        Position = UDim2.fromOffset(nameX, 34), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
 
-                    -- studs read-out (right cluster, leftmost)
-                    local studs = Label({ Text = "-", Font = Theme.FontBold, TextSize = 14, TextColor3 = Theme.Accent,
+                    -- player-id bubble: sits at the left edge of the right-hand cluster,
+                    -- i.e. right beside the name. Tapping it copies the id.
+                    local idBubble = New("TextButton", {
+                        Size = UDim2.fromOffset(idW, 24), AnchorPoint = Vector2.new(1, .5),
+                        Position = UDim2.new(1, -(clusterR + studsW + gapB), .5, 0),
+                        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
+                        AutoButtonColor = false, Text = "", Parent = row,
+                    }, { Corner(100), Stroke(Theme.Accent, 0.55) })
+                    local idLbl = Label({ Text = tostring(uid or "?"), Font = Theme.FontBold, TextSize = 12,
+                        TextColor3 = Theme.Accent, Size = UDim2.fromScale(1, 1),
+                        TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
+
+                    -- studs read-out (right cluster, left of the id bubble)
+                    local studs = Label({ Text = "-", Font = Theme.FontBold, TextSize = 15, TextColor3 = Theme.Accent,
                         Size = UDim2.fromOffset(studsW, 18), AnchorPoint = Vector2.new(1, .5),
-                        Position = UDim2.new(1, -(padR + hpW + gapB + (btnS + gapB) * 3), .5, 0),
+                        Position = UDim2.new(1, -clusterR, .5, 0),
                         TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
 
                     -- health bar (far right)
@@ -3442,7 +3500,7 @@ function Library:CreateWindow(cfg)
                             Size = UDim2.fromOffset(btnS, btnS), AnchorPoint = Vector2.new(1, .5),
                             Position = UDim2.new(1, -rightOffset, .5, 0), BackgroundColor3 = Theme.Button,
                             BackgroundTransparency = 0.1, AutoButtonColor = false, Text = "", Parent = row,
-                        }, { Corner(9), Stroke(Theme.Border, 0.85) })
+                        }, { Corner(100), Stroke(Theme.Border, 0.85) })
                         drawer(b)
                         b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
                         b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
@@ -3460,12 +3518,30 @@ function Library:CreateWindow(cfg)
                             end
                         end)
                     end
-                    local starBtn = mkBtn(padR + hpW + gapB, function(b)
+                    local starBtn = mkBtn(btnR, function(b)
                         drawStar(b, pinnedNow and Theme.Accent or Theme.TextDisabled)
                     end)
                     if pinnedNow then starBtn.BackgroundColor3 = Theme.ButtonActive end
-                    local tpBtn  = mkBtn(padR + hpW + gapB + (btnS + gapB), drawArrow)
-                    local eyeBtn = mkBtn(padR + hpW + gapB + (btnS + gapB) * 2, drawEye)
+                    local tpBtn  = mkBtn(btnR + (btnS + gapB), drawArrow)
+                    local eyeBtn = mkBtn(btnR + (btnS + gapB) * 2, drawEye)
+
+                    idBubble.MouseEnter:Connect(function() Tween(idBubble, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
+                    idBubble.MouseLeave:Connect(function() Tween(idBubble, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                    bind(idBubble, function()
+                        pulse(idBubble)
+                        local clip = setclipboard or toclipboard
+                        if uid and clip then
+                            pcall(clip, tostring(uid))
+                            idLbl.Text = "copied!"
+                            idLbl.TextColor3 = Color3.fromRGB(90, 210, 130)
+                            task.delay(0.9, function()
+                                if idLbl.Parent then
+                                    idLbl.Text = tostring(uid)
+                                    idLbl.TextColor3 = Theme.Accent
+                                end
+                            end)
+                        end
+                    end)
 
                     bind(eyeBtn, function()
                         pulse(eyeBtn)
@@ -3526,6 +3602,7 @@ function Library:CreateWindow(cfg)
                         if pa ~= pb then return pa < pb end
                         return string.lower(tostring(a.DisplayName or a.Name or "")) < string.lower(tostring(b.DisplayName or b.Name or ""))
                     end)
+                    ordered = players
                     local order = 0
                     for _, entry in ipairs(players) do
                         order += 1
@@ -3560,7 +3637,10 @@ function Library:CreateWindow(cfg)
                 end)
 
                 Rebuild()
-                return { Frame = box, Refresh = Rebuild }
+                -- GetOrdered returns the roster in the exact order the board shows it
+                -- (pinned first, then display name) so external callers such as the
+                -- spectate HUD can step through players the same way.
+                return { Frame = box, Refresh = Rebuild, GetOrdered = function() return ordered end }
             end
 
             table.insert(Tab.Subtabs, Sub)

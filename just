@@ -3807,15 +3807,16 @@ local function buildESP(Window, Tab, IconSet)
     --   5) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
     local ADMIN_SPEED_LIMIT = 22.4
     local ADMIN_ROWS    = 5                            -- number of stacked boxes
-    local ADMIN_ROW_H   = 14                           -- box height (px at full size)
+    local ADMIN_ROW_H   = 16                           -- box height (px at full size)
     local ADMIN_GAP     = 3                            -- space between the boxes
     local ADMIN_WIDTH   = 93                           -- box width (px at full size)
     local ADMIN_PAD_L   = 0.07                         -- left inset (fraction of box width)
     local ADMIN_TEXT    = 12                           -- text size (px at full size)
     local ADMIN_BOX_TR  = 0.45                         -- "slightly transparent" black
     local ADMIN_MAX_DIST = 70                          -- only shown within this range (studs)
-    local ADMIN_REF_DIST = 25                          -- full size within this range
-    local ADMIN_MIN_F    = 0.5                         -- smallest size scale (far away)
+    local ADMIN_REF_DIST = 22                          -- size scale is 1.0 at this range
+    local ADMIN_MIN_F    = 0.3                         -- smallest size scale (far away)
+    local ADMIN_MAX_F    = 1.5                         -- largest size scale (right up close)
     -- Semi-bold Jura for the rows. Falls back to the regular ESP font if the
     -- Font API isn't available.
     local ADMIN_FONT = (function()
@@ -3828,22 +3829,27 @@ local function buildESP(Window, Tab, IconSet)
 
     -- Speed-modifying effects from the game's ReplicatedStorage.game.Effects
     -- table. Only these change movement speed, so they're all the Status FX row
-    -- needs. Keyed by effect id (and name) -> speedFactor.
-    local ADMIN_SPEED_EFFECT_IDS = {
-        [2]   = 0.4,   -- Over Encumbered
-        [3]   = 0.9,   -- Hungry
-        [4]   = 0.15,  -- Very Over Encumbered
-        [7]   = 0.85,  -- Sluggish
-        [20]  = 1.1,   -- Well Rested
-        [21]  = 1.1,   -- Pooped
-        [22]  = 1.05,  -- Ate Spicy Food
-        [48]  = 1.1,   -- Speedy
-        [100] = 2,     -- Mod Speed Boost
+    -- needs.
+    local ADMIN_SPEED_EFFECTS = {
+        { id = 2,   name = "Over_Encumbered",      factor = 0.4 },
+        { id = 3,   name = "Hungry",               factor = 0.9 },
+        { id = 4,   name = "Very_Over_Encumbered", factor = 0.15 },
+        { id = 7,   name = "Sluggish",             factor = 0.85 },
+        { id = 20,  name = "Well_Rested",          factor = 1.1 },
+        { id = 21,  name = "Pooped",               factor = 1.1 },
+        { id = 22,  name = "Ate_Spicy_Food",       factor = 1.05 },
+        { id = 48,  name = "Speedy",               factor = 1.1 },
+        { id = 100, name = "Mod_Speed_Boost",      factor = 2 },
     }
-    local ADMIN_SPEED_EFFECT_NAMES = {
-        Over_Encumbered = 0.4, Hungry = 0.9, Very_Over_Encumbered = 0.15,
-        Sluggish = 0.85, Well_Rested = 1.1, Pooped = 1.1, Ate_Spicy_Food = 1.05,
-        Speedy = 1.1, Mod_Speed_Boost = 2,
+    local ADMIN_SPEED_BY_ID, ADMIN_SPEED_BY_NAME = {}, {}
+    for _, e in ipairs(ADMIN_SPEED_EFFECTS) do
+        ADMIN_SPEED_BY_ID[e.id] = e
+        ADMIN_SPEED_BY_NAME[e.name:lower()] = e
+    end
+    -- Attribute names that hold a list of effects rather than a single flag.
+    local ADMIN_EFFECT_CONTAINERS = {
+        effects = true, status = true, buffs = true, debuffs = true,
+        activeeffects = true, statuseffects = true, activebuffs = true,
     }
 
     local adminESPs = {}
@@ -3910,32 +3916,58 @@ local function buildESP(Window, Tab, IconSet)
 
     -- Total +speed percentage from a player's active speed effects, e.g. Speedy
     -- (+10%) + Mod Speed Boost (+100%) => +110%. The game doesn't publish one
-    -- container for active effects, so we read the usual replicated spots: an
-    -- "effects" attribute holding a comma/space separated list of effect ids,
-    -- and a boolean attribute named after each effect on the player/character.
+    -- documented container, so this reads every replicated spot it plausibly
+    -- uses: attributes named after an effect, attributes holding a list of
+    -- effect ids/names, and value objects under the player/character. Each
+    -- effect is counted at most once.
     local function getStatusSpeedPercent(player, char)
-        local pct = 0
-        local function addFactor(f) pct += (f - 1) * 100 end
+        local seen, pct = {}, 0
+        local function add(entry)
+            if entry and not seen[entry.id] then
+                seen[entry.id] = true
+                pct += (entry.factor - 1) * 100
+            end
+        end
+        local function token(str)
+            str = tostring(str):gsub("%s+", "_")
+            return ADMIN_SPEED_BY_ID[tonumber(str)] or ADMIN_SPEED_BY_NAME[str:lower()]
+        end
+        local function addList(value)
+            if type(value) == "number" then add(ADMIN_SPEED_BY_ID[value]); return end
+            if type(value) ~= "string" then return end
+            for tok in value:gmatch("[%w_]+") do add(token(tok)) end
+        end
 
         for _, holder in ipairs({ player, char }) do
             if holder then
-                local list = holder:GetAttribute("effects")
-                    or holder:GetAttribute("Effects")
-                    or holder:GetAttribute("activeEffects")
-                if list ~= nil then
-                    for idStr in tostring(list):gmatch("%d+") do
-                        local f = ADMIN_SPEED_EFFECT_IDS[tonumber(idStr)]
-                        if f then addFactor(f) end
+                for name, value in pairs(holder:GetAttributes()) do
+                    local e = token(name)
+                    if e then
+                        if value == true or (type(value) == "number" and value > 0)
+                            or (type(value) == "string" and value ~= "" and value ~= "false") then
+                            add(e)
+                        end
+                    elseif ADMIN_EFFECT_CONTAINERS[name:lower()] then
+                        addList(value)
                     end
                 end
             end
         end
 
-        for name, f in pairs(ADMIN_SPEED_EFFECT_NAMES) do
-            if (char and char:GetAttribute(name) == true) or (player and player:GetAttribute(name) == true) then
-                addFactor(f)
+        local function scanChildren(holder, depth)
+            if not holder or depth > 2 then return end
+            for _, c in ipairs(holder:GetChildren()) do
+                if c:IsA("ValueBase") then
+                    add(token(c.Name))
+                    local ok, v = pcall(function() return c.Value end)
+                    if ok and type(v) == "string" then addList(v) end
+                elseif c:IsA("Folder") or c:IsA("Configuration") then
+                    scanChildren(c, depth + 1)
+                end
             end
         end
+        scanChildren(player, 0)
+        scanChildren(char, 0)
 
         return pct
     end
@@ -4076,7 +4108,7 @@ local function buildESP(Window, Tab, IconSet)
                     local inRange = dist <= maxDist
                     if entry.billboard.Enabled ~= inRange then entry.billboard.Enabled = inRange end
                     if inRange then
-                        local factor = math.clamp(ADMIN_REF_DIST / math.max(dist, 1), ADMIN_MIN_F, 1)
+                        local factor = math.clamp(ADMIN_REF_DIST / math.max(dist, 1), ADMIN_MIN_F, ADMIN_MAX_F)
                         applyAdminLayout(entry, factor)
 
                         local v = root.AssemblyLinearVelocity
@@ -4091,8 +4123,8 @@ local function buildESP(Window, Tab, IconSet)
                         setAdminRow(rows[3], string.format('Status FX: <font color="rgb(0,230,90)">%+d%%</font>', statusPct), ADMIN_WHITE)
                         setAdminRow(rows[4], string.format("Max Spd: %.1f", maxSpeed),
                             maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
-                        setAdminRow(rows[5], string.format("Approx Spd: %.1f", speed),
-                            speed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_GREEN)
+                        local spdRgb = speed > ADMIN_SPEED_LIMIT and "255,60,60" or "0,230,90"
+                        setAdminRow(rows[5], string.format('Approx Spd: <font color="rgb(%s)">%.1f</font>', spdRgb, speed), ADMIN_WHITE)
                     end
                 end
             end

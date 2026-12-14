@@ -3805,13 +3805,14 @@ local function buildESP(Window, Tab, IconSet)
     --   3) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
     --   4) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
     local ADMIN_SPEED_LIMIT = 22.4
-    local ADMIN_ROW_H   = 15                          -- box height (px at full size)
-    local ADMIN_GAP     = 4                            -- space between the boxes
-    local ADMIN_WIDTH   = 170                          -- box width (px at full size)
-    local ADMIN_TEXT    = 12                           -- text size (px at full size)
-    local ADMIN_BOX_TR  = 0.4                          -- "slightly transparent" black
+    local ADMIN_ROW_H   = 12                           -- box height (px at full size)
+    local ADMIN_GAP     = 3                            -- space between the boxes
+    local ADMIN_WIDTH   = 120                          -- box width (px at full size)
+    local ADMIN_TEXT    = 10                           -- text size (px at full size)
+    local ADMIN_BOX_TR  = 0.55                         -- "slightly transparent" black
     local ADMIN_REF_DIST = 40                          -- full size within this range
     local ADMIN_MIN_F    = 0.5                         -- smallest size scale (far away)
+    local ADMIN_MAX_DIST = 200                         -- only shown within this range (studs)
     local ADMIN_GREEN  = Color3.fromRGB(0, 230, 90)
     local ADMIN_RED    = Color3.fromRGB(255, 60, 60)
     local ADMIN_WHITE  = Color3.fromRGB(255, 255, 255)
@@ -3954,10 +3955,11 @@ local function buildESP(Window, Tab, IconSet)
         local billboard = Instance.new("BillboardGui")
         billboard.Name = "NEVERLOSE_AdminCheck"
         billboard.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H * 4 + ADMIN_GAP * 3)
-        billboard.StudsOffset = Vector3.new(0, 6.0, 0)
+        -- Sits above the Player ESP name tag (which uses StudsOffset 3.2).
+        billboard.StudsOffset = Vector3.new(0, 5.0, 0)
         billboard.AlwaysOnTop = true
         billboard.Adornee = root
-        billboard.MaxDistance = flagVal("esp_maxdist") or 500
+        billboard.MaxDistance = ADMIN_MAX_DIST
         billboard.Parent = getESPFolder()
 
         entry = {
@@ -3988,7 +3990,7 @@ local function buildESP(Window, Tab, IconSet)
 
         local myRoot = getRootPart()
         local myPos = myRoot and myRoot.Position
-        local maxDist = flagVal("esp_maxdist") or 500
+        local maxDist = ADMIN_MAX_DIST
 
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer then

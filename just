@@ -3799,14 +3799,13 @@ local function buildESP(Window, Tab, IconSet)
     end
 
     -- ---------- Admin Check FX ----------
-    -- Five stacked, slightly-transparent black boxes above every player's head:
+    -- Four stacked, slightly-transparent black boxes above every player's head:
     --   1) Shielding?   YES / NO   (YES green, NO red)
     --   2) Swimming?    YES / NO   (YES green, NO red)
-    --   3) Status FX:   <total +speed % from active effects>  (green)
-    --   4) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
-    --   5) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
+    --   3) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
+    --   4) Approx Spd:  <current horizontal speed>            (white label, green/red number)
     local ADMIN_SPEED_LIMIT = 22.4
-    local ADMIN_ROWS    = 5                            -- number of stacked boxes
+    local ADMIN_ROWS    = 4                            -- number of stacked boxes
     local ADMIN_ROW_H   = 16                           -- box height (px at full size)
     local ADMIN_GAP     = 3                            -- space between the boxes
     local ADMIN_WIDTH   = 93                           -- box width (px at full size)
@@ -3826,31 +3825,6 @@ local function buildESP(Window, Tab, IconSet)
     local ADMIN_GREEN  = Color3.fromRGB(0, 230, 90)
     local ADMIN_RED    = Color3.fromRGB(255, 60, 60)
     local ADMIN_WHITE  = Color3.fromRGB(255, 255, 255)
-
-    -- Speed-modifying effects from the game's ReplicatedStorage.game.Effects
-    -- table. Only these change movement speed, so they're all the Status FX row
-    -- needs.
-    local ADMIN_SPEED_EFFECTS = {
-        { id = 2,   name = "Over_Encumbered",      factor = 0.4 },
-        { id = 3,   name = "Hungry",               factor = 0.9 },
-        { id = 4,   name = "Very_Over_Encumbered", factor = 0.15 },
-        { id = 7,   name = "Sluggish",             factor = 0.85 },
-        { id = 20,  name = "Well_Rested",          factor = 1.1 },
-        { id = 21,  name = "Pooped",               factor = 1.1 },
-        { id = 22,  name = "Ate_Spicy_Food",       factor = 1.05 },
-        { id = 48,  name = "Speedy",               factor = 1.1 },
-        { id = 100, name = "Mod_Speed_Boost",      factor = 2 },
-    }
-    local ADMIN_SPEED_BY_ID, ADMIN_SPEED_BY_NAME = {}, {}
-    for _, e in ipairs(ADMIN_SPEED_EFFECTS) do
-        ADMIN_SPEED_BY_ID[e.id] = e
-        ADMIN_SPEED_BY_NAME[e.name:lower()] = e
-    end
-    -- Attribute names that hold a list of effects rather than a single flag.
-    local ADMIN_EFFECT_CONTAINERS = {
-        effects = true, status = true, buffs = true, debuffs = true,
-        activeeffects = true, statuseffects = true, activebuffs = true,
-    }
 
     local adminESPs = {}
     -- Fastest horizontal speed ever seen, kept per player so it survives death
@@ -3914,64 +3888,6 @@ local function buildESP(Window, Tab, IconSet)
         return '<font color="rgb(255,60,60)">NO</font>'
     end
 
-    -- Total +speed percentage from a player's active speed effects, e.g. Speedy
-    -- (+10%) + Mod Speed Boost (+100%) => +110%. The game doesn't publish one
-    -- documented container, so this reads every replicated spot it plausibly
-    -- uses: attributes named after an effect, attributes holding a list of
-    -- effect ids/names, and value objects under the player/character. Each
-    -- effect is counted at most once.
-    local function getStatusSpeedPercent(player, char)
-        local seen, pct = {}, 0
-        local function add(entry)
-            if entry and not seen[entry.id] then
-                seen[entry.id] = true
-                pct += (entry.factor - 1) * 100
-            end
-        end
-        local function token(str)
-            str = tostring(str):gsub("%s+", "_")
-            return ADMIN_SPEED_BY_ID[tonumber(str)] or ADMIN_SPEED_BY_NAME[str:lower()]
-        end
-        local function addList(value)
-            if type(value) == "number" then add(ADMIN_SPEED_BY_ID[value]); return end
-            if type(value) ~= "string" then return end
-            for tok in value:gmatch("[%w_]+") do add(token(tok)) end
-        end
-
-        for _, holder in ipairs({ player, char }) do
-            if holder then
-                for name, value in pairs(holder:GetAttributes()) do
-                    local e = token(name)
-                    if e then
-                        if value == true or (type(value) == "number" and value > 0)
-                            or (type(value) == "string" and value ~= "" and value ~= "false") then
-                            add(e)
-                        end
-                    elseif ADMIN_EFFECT_CONTAINERS[name:lower()] then
-                        addList(value)
-                    end
-                end
-            end
-        end
-
-        local function scanChildren(holder, depth)
-            if not holder or depth > 2 then return end
-            for _, c in ipairs(holder:GetChildren()) do
-                if c:IsA("ValueBase") then
-                    add(token(c.Name))
-                    local ok, v = pcall(function() return c.Value end)
-                    if ok and type(v) == "string" then addList(v) end
-                elseif c:IsA("Folder") or c:IsA("Configuration") then
-                    scanChildren(c, depth + 1)
-                end
-            end
-        end
-        scanChildren(player, 0)
-        scanChildren(char, 0)
-
-        return pct
-    end
-
     local function removeAdminEntry(player)
         local entry = adminESPs[player]
         if entry then
@@ -4022,13 +3938,13 @@ local function buildESP(Window, Tab, IconSet)
 
     -- BillboardGuis sized entirely with Offset keep a fixed *pixel* size, which
     -- makes them look oversized next to a distant (tiny) player. Scale the whole
-    -- stack down with distance (capped at full size up close) so it stays a
-    -- consistent size relative to the player no matter how far away they are.
+    -- stack down with distance so it gets small when far and bigger up close,
+    -- text included.
     local function applyAdminLayout(entry, factor)
         local w   = ADMIN_WIDTH * factor
         local rh  = ADMIN_ROW_H * factor
         local gap = ADMIN_GAP * factor
-        local ts  = math.max(7, math.floor(ADMIN_TEXT * factor + 0.5))
+        local ts  = math.max(2, math.floor(ADMIN_TEXT * factor + 0.5))
         local total = rh * ADMIN_ROWS + gap * (ADMIN_ROWS - 1)
         local bb = entry.billboard
         local bsize = UDim2.fromOffset(w, total)
@@ -4119,12 +4035,10 @@ local function buildESP(Window, Tab, IconSet)
                         local rows = entry.rows
                         setAdminRow(rows[1], "Shielding? " .. adminYesNo(isPlayerShielding(player, entry.character)), ADMIN_WHITE)
                         setAdminRow(rows[2], "Swimming? " .. adminYesNo(isPlayerSwimming(entry.character, entry.hum)), ADMIN_WHITE)
-                        local statusPct = math.floor(getStatusSpeedPercent(player, entry.character) + 0.5)
-                        setAdminRow(rows[3], string.format('Status FX: <font color="rgb(0,230,90)">%+d%%</font>', statusPct), ADMIN_WHITE)
-                        setAdminRow(rows[4], string.format("Max Spd: %.1f", maxSpeed),
+                        setAdminRow(rows[3], string.format("Max Spd: %.1f", maxSpeed),
                             maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
                         local spdRgb = speed > ADMIN_SPEED_LIMIT and "255,60,60" or "0,230,90"
-                        setAdminRow(rows[5], string.format('Approx Spd: <font color="rgb(%s)">%.1f</font>', spdRgb, speed), ADMIN_WHITE)
+                        setAdminRow(rows[4], string.format('Approx Spd: <font color="rgb(%s)">%.1f</font>', spdRgb, speed), ADMIN_WHITE)
                     end
                 end
             end

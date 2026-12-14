@@ -1702,24 +1702,47 @@ function Library:CreateWindow(cfg)
     local HOLD_TIME = 2
 
     local lockOverlay = New("CanvasGroup", {
-        Name = "LockOverlay", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+        Name = "LockOverlay", Size = UDim2.fromOffset(64, 64), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
         GroupTransparency = 1, Visible = false, ZIndex = 10, Parent = toggleBtn,
     })
     local lockScale = New("UIScale", { Scale = 1, Parent = lockOverlay })
-    -- The shackle sits high; its lower half hides behind the body so only the
-    -- arch shows.
+
+    -- A chain draped over the button: a run of overlapping oval links going from
+    -- the upper-left of the button diagonally across its face...
+    local CHAIN_LINKS = 9
+    local CHAIN_START = Vector2.new(11, 8)
+    local CHAIN_END   = Vector2.new(44, 37)
+    local chainDelta  = CHAIN_END - CHAIN_START
+    local chainAngle  = math.deg(math.atan(chainDelta.Y / chainDelta.X))
+    for i = 1, CHAIN_LINKS do
+        local t = (i - 1) / (CHAIN_LINKS - 1)
+        New("Frame", {
+            Name = "Link" .. i,
+            Size = UDim2.fromOffset(14, 9), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(CHAIN_START.X + chainDelta.X * t, CHAIN_START.Y + chainDelta.Y * t),
+            Rotation = chainAngle + ((i % 2 == 0) and 90 or 0),
+            BackgroundColor3 = Color3.fromRGB(16, 6, 9), BackgroundTransparency = 0.15,
+            ZIndex = 11, Parent = lockOverlay,
+        }, { Corner(100), New("UIStroke", {
+            Color = Theme.Accent, Thickness = 2, Transparency = 0.1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }) })
+    end
+
+    -- ...and ends in a padlock hanging at the bottom of the chain. The shackle
+    -- sits high; its lower half hides behind the body so only the arch shows.
     local lockShackle = New("Frame", {
         Name = "Shackle", Size = UDim2.fromOffset(19, 23), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, -7), BackgroundTransparency = 1, ZIndex = 11, Parent = lockOverlay,
+        Position = UDim2.fromOffset(45, 40), BackgroundTransparency = 1, ZIndex = 11, Parent = lockOverlay,
     }, { Corner(100), New("UIStroke", { Color = Theme.Accent, Thickness = 3, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
     local lockBody = New("Frame", {
         Name = "Body", Size = UDim2.fromOffset(26, 20), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.66), BackgroundColor3 = Theme.Accent, ZIndex = 12, Parent = lockOverlay,
+        Position = UDim2.fromOffset(45, 52), BackgroundColor3 = Theme.Accent, ZIndex = 12, Parent = lockOverlay,
     }, { Corner(6), New("UIStroke", { Color = Color3.fromRGB(0, 0, 0), Thickness = 1, Transparency = 0.45, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
     New("Frame", {
         Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.68), BackgroundColor3 = Color3.fromRGB(15, 5, 8),
+        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(15, 5, 8),
         ZIndex = 13, Parent = lockBody,
     }, { Corner(100) })
 
@@ -1731,10 +1754,10 @@ function Library:CreateWindow(cfg)
             lockOverlay.Visible = true
             lockOverlay.GroupTransparency = 1
             lockScale.Scale = 1.4
-            lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)          -- shackle open
+            lockShackle.Position = UDim2.fromOffset(45, 30)             -- shackle open
             Tween(lockOverlay, .16, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
             Tween(lockScale, .5, { Scale = 1 }, Enum.EasingStyle.Back)
-            Tween(lockShackle, .3, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Back) -- snaps shut
+            Tween(lockShackle, .3, { Position = UDim2.fromOffset(45, 40) }, Enum.EasingStyle.Back) -- snaps shut
             lockBody.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             Tween(lockBody, .4, { BackgroundColor3 = Theme.Accent })
             pulse()
@@ -1752,12 +1775,12 @@ function Library:CreateWindow(cfg)
         lockOverlay.Visible = true
         if locked then
             -- Held while locked: wind the shackle back open to signal unlock.
-            Tween(lockShackle, HOLD_TIME, { Position = UDim2.new(0.5, 0, 0.5, -9) }, Enum.EasingStyle.Quad)
+            Tween(lockShackle, HOLD_TIME, { Position = UDim2.fromOffset(45, 30) }, Enum.EasingStyle.Quad)
             return
         end
         lockOverlay.GroupTransparency = 1
         lockScale.Scale = 0.45
-        lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)
+        lockShackle.Position = UDim2.fromOffset(45, 30)
         Tween(lockOverlay, HOLD_TIME, { GroupTransparency = 0.35 }, Enum.EasingStyle.Quad)
         Tween(lockScale, HOLD_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad)
     end
@@ -1766,7 +1789,7 @@ function Library:CreateWindow(cfg)
         charging = false
         if locked then
             -- Released early while locked: snap the lock shut again.
-            Tween(lockShackle, .2, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Quad)
+            Tween(lockShackle, .2, { Position = UDim2.fromOffset(45, 40) }, Enum.EasingStyle.Quad)
             return
         end
         Tween(lockOverlay, .18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad).Completed:Connect(function()

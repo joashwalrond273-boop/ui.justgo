@@ -1697,9 +1697,13 @@ function Library:CreateWindow(cfg)
     -- ==== Hold-to-lock ====================================================
     -- Holding the menu button for HOLD_TIME seconds locks the window and the
     -- button in place (both stop responding to drags) and a padlock draws over
-    -- the button. Hold it again for the same time to unlock. A quick tap still
+    -- the button. Nothing is shown for the first LOCK_SHOW_DELAY seconds; only
+    -- then does the padlock start drawing, so the animation leads straight into
+    -- the lock. Hold it again for the same time to unlock. A quick tap still
     -- opens/closes the menu as before.
     local HOLD_TIME = 2
+    local LOCK_SHOW_DELAY = 1
+    local CHARGE_TIME = HOLD_TIME - LOCK_SHOW_DELAY
 
     local lockOverlay = New("CanvasGroup", {
         Name = "LockOverlay", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1752,14 +1756,14 @@ function Library:CreateWindow(cfg)
         lockOverlay.Visible = true
         if locked then
             -- Held while locked: wind the shackle back open to signal unlock.
-            Tween(lockShackle, HOLD_TIME, { Position = UDim2.new(0.5, 0, 0.5, -9) }, Enum.EasingStyle.Quad)
+            Tween(lockShackle, CHARGE_TIME, { Position = UDim2.new(0.5, 0, 0.5, -9) }, Enum.EasingStyle.Quad)
             return
         end
         lockOverlay.GroupTransparency = 1
         lockScale.Scale = 0.45
         lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)
-        Tween(lockOverlay, HOLD_TIME, { GroupTransparency = 0.35 }, Enum.EasingStyle.Quad)
-        Tween(lockScale, HOLD_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad)
+        Tween(lockOverlay, CHARGE_TIME, { GroupTransparency = 0.35 }, Enum.EasingStyle.Quad)
+        Tween(lockScale, CHARGE_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad)
     end
     local function cancelCharge()
         if not charging then return end
@@ -1784,7 +1788,11 @@ function Library:CreateWindow(cfg)
             holdFired = false
             pressId += 1
             local id = pressId
-            startCharge()
+            -- Nothing draws for the first second; the padlock animation only starts
+            -- once the hold has lasted LOCK_SHOW_DELAY, then runs until the lock.
+            task.delay(LOCK_SHOW_DELAY, function()
+                if dragging and pressId == id and not moved then startCharge() end
+            end)
             task.delay(HOLD_TIME, function()
                 if dragging and pressId == id and not moved then
                     holdFired = true
@@ -3393,6 +3401,227 @@ function Library:CreateWindow(cfg)
                     Tween(sc, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
                 end
 
+                -- ================================================================
+                -- Built-in spectate + teleport engine.
+                --
+                -- The eye / arrow buttons drive these directly: spectating and
+                -- teleporting no longer depend on the host script (the old
+                -- Interactions -> Spectate / Teleport controls were removed). The
+                -- host may still override either action through the OnSpectate /
+                -- OnTeleport options, in which case its callback wins.
+                -- ================================================================
+                local notify = function(text, titleTxt)
+                    if Window and Window.Notify then pcall(function() Window:Notify(text, titleTxt) end) end
+                end
+                local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+                -- ---------- spectate ----------
+                local specTarget, specFollow
+                local spectate, stopSpectate, showHUD, hideHUD
+
+                local function waitHumanoid(plr, timeout)
+                    local t0 = os.clock()
+                    while os.clock() - t0 < (timeout or 3) do
+                        local char = plr.Character
+                        local hum = char and char:FindFirstChildOfClass("Humanoid")
+                        if hum then return hum end
+                        task.wait(0.1)
+                    end
+                    return nil
+                end
+
+                -- ---------- spectate HUD (Previous / Next / Stop) ----------
+                -- Floats over the game while a spectate is active and is hidden the
+                -- moment spectating stops. Next / Previous walk the same order the
+                -- board shows (pinned first, then display name), so the two stay in
+                -- sync.
+                local hud
+                do
+                    hud = New("Frame", {
+                        Name = "PlayerSearchHUD", Size = UDim2.fromOffset(380, 62), AnchorPoint = Vector2.new(0.5, 1),
+                        Position = UDim2.new(0.5, 0, 1, -30), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.08, BorderSizePixel = 0, Visible = false, ZIndex = 100,
+                        Parent = Window.Gui,
+                    }, { Corner(14), Stroke(Theme.Accent, 0.4) })
+                    New("Frame", {
+                        Size = UDim2.new(0, 4, 1, -22), AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 11, 0.5, 0), BackgroundColor3 = Theme.Accent,
+                        BorderSizePixel = 0, ZIndex = 101, Parent = hud,
+                    }, { Corner(100) })
+                    Label({ Text = "SPECTATING", Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
+                        Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(25, 12),
+                        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 101, Parent = hud })
+                    local who = Label({ Text = "-", Font = Theme.FontBold, TextSize = 16, TextColor3 = Theme.Text,
+                        Size = UDim2.new(1, -200, 0, 22), Position = UDim2.fromOffset(25, 27),
+                        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+                        ZIndex = 101, Parent = hud })
+
+                    local function hudButton(rightOffset, labelText)
+                        local b = New("TextButton", {
+                            Size = UDim2.fromOffset(54, 38), AnchorPoint = Vector2.new(1, 0.5),
+                            Position = UDim2.new(1, -rightOffset, 0.5, 0), BackgroundColor3 = Theme.Button,
+                            BackgroundTransparency = 0.1, AutoButtonColor = false, Text = labelText,
+                            Font = Theme.FontBold, TextSize = 14, TextColor3 = Theme.Text, ZIndex = 101, Parent = hud,
+                        }, { Corner(100), Stroke(Theme.Border, 0.85) })
+                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
+                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                        return b
+                    end
+                    local stopBtn = hudButton(12, "Stop"); stopBtn.TextColor3 = Theme.Accent
+                    local nextBtn = hudButton(12 + 54 + 6, "Next")
+                    local prevBtn = hudButton(12 + (54 + 6) * 2, "Prev")
+
+                    local function bindHud(btn, fn)
+                        btn.InputBegan:Connect(function(inp)
+                            local t = inp.UserInputType
+                            if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then fn() end
+                        end)
+                    end
+
+                    -- Current roster in board order, restricted to players still present.
+                    local function orderedPlayers()
+                        local out = {}
+                        for _, e in ipairs(ordered) do
+                            local plr = e.Player or (e.Name and Players:FindFirstChild(e.Name))
+                            if plr and plr.Parent and plr ~= LocalPlayer then out[#out + 1] = plr end
+                        end
+                        if #out == 0 then
+                            for _, p in ipairs(Players:GetPlayers()) do
+                                if p ~= LocalPlayer then out[#out + 1] = p end
+                            end
+                        end
+                        return out
+                    end
+
+                    local function stepSpectate(dir)
+                        local roster = orderedPlayers()
+                        if #roster == 0 then return end
+                        local idx = 0
+                        for i, p in ipairs(roster) do if p == specTarget then idx = i break end end
+                        local target
+                        if idx == 0 then
+                            target = (dir > 0) and roster[1] or roster[#roster]
+                        else
+                            target = roster[((idx - 1 + dir) % #roster) + 1]
+                        end
+                        if target and target ~= specTarget then spectate(target) end
+                    end
+
+                    bindHud(prevBtn, function() stepSpectate(-1) end)
+                    bindHud(nextBtn, function() stepSpectate(1) end)
+                    bindHud(stopBtn, function() stopSpectate() end)
+
+                    showHUD = function(plr) who.Text = (plr and plr.Name) or "-"; hud.Visible = true end
+                    hideHUD = function() hud.Visible = false end
+                end
+
+                -- Put the camera back on our own character and clear the follow target.
+                stopSpectate = function(silent)
+                    specTarget = nil
+                    if specFollow then specFollow:Disconnect(); specFollow = nil end
+                    local cam = workspace.CurrentCamera
+                    if cam then
+                        local char = LocalPlayer.Character
+                        local hum = char and char:FindFirstChildOfClass("Humanoid")
+                        pcall(function()
+                            if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
+                            if hum then cam.CameraSubject = hum end
+                        end)
+                    end
+                    hideHUD()
+                    if not silent then notify("Stopped spectating.", "Spectate") end
+                end
+                spectate = function(plr)
+                    if not plr then return end
+                    -- Tapping the same eye again stops the spectate.
+                    if specTarget == plr then stopSpectate(); return end
+                    local hum = waitHumanoid(plr)
+                    local cam = workspace.CurrentCamera
+                    if not (cam and hum) then notify("Player not loaded yet.", "Spectate"); return end
+                    -- Games often leave the camera in Scriptable mode; without flipping
+                    -- it back to Custom the CameraSubject assignment is ignored.
+                    pcall(function() if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end end)
+                    cam.CameraSubject = hum
+                    specTarget = plr
+                    showHUD(plr)
+                    notify("Spectating " .. plr.Name .. ".", "Spectate")
+                    if specFollow then specFollow:Disconnect() end
+                    specFollow = RunService.Heartbeat:Connect(function()
+                        if not specTarget then return end
+                        -- Target left / despawned: drop the follow and hand the camera back.
+                        if not specTarget.Parent then stopSpectate(true); return end
+                        local c = workspace.CurrentCamera
+                        local ch = specTarget.Character
+                        local h = ch and ch:FindFirstChildOfClass("Humanoid")
+                        if c and h then
+                            if c.CameraType ~= Enum.CameraType.Custom then c.CameraType = Enum.CameraType.Custom end
+                            if c.CameraSubject ~= h then c.CameraSubject = h end
+                        end
+                    end)
+                end
+
+                -- ---------- teleport ----------
+                -- Prefer the game's reset remote when it exists so the move survives
+                -- server-side position validation, then fall back to moving the root.
+                local function teleportCF(plr, side, dist)
+                    local char = plr.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if not hrp then return nil end
+                    local cf = hrp.CFrame
+                    local dir
+                    if side == "Front" then dir = cf.LookVector
+                    elseif side == "Left" then dir = -cf.RightVector
+                    elseif side == "Right" then dir = cf.RightVector
+                    else dir = -cf.LookVector end
+                    local pos = cf.Position + dir * dist
+                    return CFrame.new(pos, pos - dir)
+                end
+                local function applyTeleport(plr, side, dist)
+                    local c = LocalPlayer.Character
+                    local root = c and c:FindFirstChild("HumanoidRootPart")
+                    local cf = teleportCF(plr, side, dist)
+                    if root and cf then
+                        root.CFrame = cf
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        notify("Teleported to " .. plr.Name .. ".", "Teleport")
+                        return true
+                    end
+                    return false
+                end
+                local function teleportTo(plr)
+                    if not plr then return end
+                    local t0 = os.clock()
+                    while os.clock() - t0 < 3 do
+                        local ch = plr.Character
+                        if ch and ch:FindFirstChild("HumanoidRootPart") then break end
+                        task.wait(0.1)
+                    end
+                    local ch = plr.Character
+                    if not (ch and ch:FindFirstChild("HumanoidRootPart")) then
+                        notify("Player not streamed in yet.", "Teleport"); return
+                    end
+                    local side = (Library.Flags and Library.Flags.mn_tp_side) or "Behind"
+                    local dist = tonumber(Library.Flags and Library.Flags.mn_tp_dist) or 30
+                    local remoteInterface = ReplicatedStorage:FindFirstChild("remoteInterface")
+                    local charFolder = remoteInterface and remoteInterface:FindFirstChild("character")
+                    local resetRemote = charFolder and charFolder:FindFirstChild("reset")
+                    if resetRemote then
+                        local pending = true
+                        local conn
+                        conn = LocalPlayer.CharacterAdded:Connect(function()
+                            if not pending then return end
+                            pending = false
+                            if conn then conn:Disconnect() end
+                            task.wait(1)
+                            applyTeleport(plr, side, dist)
+                        end)
+                        local ok = pcall(function() resetRemote:InvokeServer() end)
+                        if ok then return end
+                        pending = false; if conn then conn:Disconnect() end
+                    end
+                    applyTeleport(plr, side, dist)
+                end
+
                 local buildRow, Rebuild
 
                 buildRow = function(entry)
@@ -3543,13 +3772,17 @@ function Library:CreateWindow(cfg)
                         end
                     end)
 
+                    -- Spectate / teleport use the host override when supplied, and
+                    -- otherwise run the built-in engine above.
                     bind(eyeBtn, function()
                         pulse(eyeBtn)
-                        if o.OnSpectate then task.spawn(o.OnSpectate, entry) end
+                        if o.OnSpectate then task.spawn(o.OnSpectate, entry)
+                        elseif entry.Player then task.spawn(spectate, entry.Player) end
                     end)
                     bind(tpBtn, function()
                         pulse(tpBtn)
-                        if o.OnTeleport then task.spawn(o.OnTeleport, entry) end
+                        if o.OnTeleport then task.spawn(o.OnTeleport, entry)
+                        elseif entry.Player then task.spawn(teleportTo, entry.Player) end
                     end)
                     bind(starBtn, function()
                         pulse(starBtn)

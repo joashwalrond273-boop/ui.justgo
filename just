@@ -3807,7 +3807,8 @@ local function buildESP(Window, Tab, IconSet)
     local ADMIN_SPEED_LIMIT = 22.4
     local ADMIN_ROW_H   = 14                           -- box height (px at full size)
     local ADMIN_GAP     = 3                            -- space between the boxes
-    local ADMIN_WIDTH   = 135                          -- box width (px at full size)
+    local ADMIN_WIDTH   = 112                          -- box width (px at full size)
+    local ADMIN_PAD_L   = 0.07                         -- left inset (fraction of box width)
     local ADMIN_TEXT    = 11                           -- text size (px at full size)
     local ADMIN_BOX_TR  = 0.55                         -- "slightly transparent" black
     local ADMIN_MAX_DIST = 70                          -- only shown within this range (studs)
@@ -3818,6 +3819,10 @@ local function buildESP(Window, Tab, IconSet)
     local ADMIN_WHITE  = Color3.fromRGB(255, 255, 255)
 
     local adminESPs = {}
+    -- Fastest horizontal speed ever seen, kept per player so it survives death
+    -- and respawn (entries are rebuilt when the character changes, so it can't
+    -- live on the entry itself).
+    local adminMaxSpeed = {}
     local adminPrev = 0
 
     -- Cache the shield-hold animation ids from our own PlayerScripts; remote
@@ -3883,9 +3888,17 @@ local function buildESP(Window, Tab, IconSet)
         end
     end
 
+    -- Called only when a player actually leaves the server (not on respawn, so
+    -- the recorded max speed is preserved across deaths).
+    local function onAdminPlayerRemoving(player)
+        removeAdminEntry(player)
+        adminMaxSpeed[player] = nil
+    end
+
     local function clearAdminCheck()
         for player in pairs(adminESPs) do removeAdminEntry(player) end
         table.clear(adminESPs)
+        table.clear(adminMaxSpeed)
     end
 
     local function makeAdminRow(parent, index)
@@ -3905,6 +3918,11 @@ local function buildESP(Window, Tab, IconSet)
         row.TextSize = ADMIN_TEXT
         row.TextXAlignment = Enum.TextXAlignment.Left
         row.TextYAlignment = Enum.TextYAlignment.Center
+        -- Left inset so the text isn't flush against the box edge. Scale-based,
+        -- so it shrinks in step with the distance scaling in applyAdminLayout.
+        local pad = Instance.new("UIPadding")
+        pad.PaddingLeft = UDim.new(ADMIN_PAD_L, 0)
+        pad.Parent = row
         row.Parent = parent
         return row
     end
@@ -3969,7 +3987,6 @@ local function buildESP(Window, Tab, IconSet)
                 makeAdminRow(billboard, 3),
                 makeAdminRow(billboard, 4),
             },
-            maxSpeed = 0,
         }
         adminESPs[player] = entry
         return entry
@@ -4005,13 +4022,14 @@ local function buildESP(Window, Tab, IconSet)
 
                         local v = root.AssemblyLinearVelocity
                         local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
-                        if speed > entry.maxSpeed then entry.maxSpeed = speed end
+                        local maxSpeed = adminMaxSpeed[player] or 0
+                        if speed > maxSpeed then maxSpeed = speed; adminMaxSpeed[player] = maxSpeed end
 
                         local rows = entry.rows
                         setAdminRow(rows[1], "Shielding? " .. adminYesNo(isPlayerShielding(player, entry.character)), ADMIN_WHITE)
                         setAdminRow(rows[2], "Swimming? " .. adminYesNo(isPlayerSwimming(entry.character, entry.hum)), ADMIN_WHITE)
-                        setAdminRow(rows[3], string.format("Max Spd: %.1f", entry.maxSpeed),
-                            entry.maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
+                        setAdminRow(rows[3], string.format("Max Spd: %.1f", maxSpeed),
+                            maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
                         setAdminRow(rows[4], string.format("Approx Spd: %.1f", speed),
                             speed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_GREEN)
                     end
@@ -4028,7 +4046,7 @@ local function buildESP(Window, Tab, IconSet)
             return
         end
         track("AdminCheck_Loop", LoopConnect(updateAdminCheck))
-        track("AdminCheck_Removing", Players.PlayerRemoving:Connect(removeAdminEntry))
+        track("AdminCheck_Removing", Players.PlayerRemoving:Connect(onAdminPlayerRemoving))
         updateAdminCheck()
     end
 

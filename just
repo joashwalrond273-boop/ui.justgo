@@ -1702,47 +1702,24 @@ function Library:CreateWindow(cfg)
     local HOLD_TIME = 2
 
     local lockOverlay = New("CanvasGroup", {
-        Name = "LockOverlay", Size = UDim2.fromOffset(64, 64), AnchorPoint = Vector2.new(0.5, 0.5),
+        Name = "LockOverlay", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
         GroupTransparency = 1, Visible = false, ZIndex = 10, Parent = toggleBtn,
     })
     local lockScale = New("UIScale", { Scale = 1, Parent = lockOverlay })
-
-    -- A chain draped over the button: a run of overlapping oval links going from
-    -- the upper-left of the button diagonally across its face...
-    local CHAIN_LINKS = 9
-    local CHAIN_START = Vector2.new(11, 8)
-    local CHAIN_END   = Vector2.new(44, 37)
-    local chainDelta  = CHAIN_END - CHAIN_START
-    local chainAngle  = math.deg(math.atan(chainDelta.Y / chainDelta.X))
-    for i = 1, CHAIN_LINKS do
-        local t = (i - 1) / (CHAIN_LINKS - 1)
-        New("Frame", {
-            Name = "Link" .. i,
-            Size = UDim2.fromOffset(14, 9), AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(CHAIN_START.X + chainDelta.X * t, CHAIN_START.Y + chainDelta.Y * t),
-            Rotation = chainAngle + ((i % 2 == 0) and 90 or 0),
-            BackgroundColor3 = Color3.fromRGB(16, 6, 9), BackgroundTransparency = 0.15,
-            ZIndex = 11, Parent = lockOverlay,
-        }, { Corner(100), New("UIStroke", {
-            Color = Theme.Accent, Thickness = 2, Transparency = 0.1,
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        }) })
-    end
-
-    -- ...and ends in a padlock hanging at the bottom of the chain. The shackle
-    -- sits high; its lower half hides behind the body so only the arch shows.
+    -- The shackle sits high; its lower half hides behind the body so only the
+    -- arch shows.
     local lockShackle = New("Frame", {
         Name = "Shackle", Size = UDim2.fromOffset(19, 23), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(45, 40), BackgroundTransparency = 1, ZIndex = 11, Parent = lockOverlay,
+        Position = UDim2.new(0.5, 0, 0.5, -7), BackgroundTransparency = 1, ZIndex = 11, Parent = lockOverlay,
     }, { Corner(100), New("UIStroke", { Color = Theme.Accent, Thickness = 3, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
     local lockBody = New("Frame", {
         Name = "Body", Size = UDim2.fromOffset(26, 20), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(45, 52), BackgroundColor3 = Theme.Accent, ZIndex = 12, Parent = lockOverlay,
+        Position = UDim2.fromScale(0.5, 0.66), BackgroundColor3 = Theme.Accent, ZIndex = 12, Parent = lockOverlay,
     }, { Corner(6), New("UIStroke", { Color = Color3.fromRGB(0, 0, 0), Thickness = 1, Transparency = 0.45, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
     New("Frame", {
         Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(15, 5, 8),
+        Position = UDim2.fromScale(0.5, 0.68), BackgroundColor3 = Color3.fromRGB(15, 5, 8),
         ZIndex = 13, Parent = lockBody,
     }, { Corner(100) })
 
@@ -1754,10 +1731,10 @@ function Library:CreateWindow(cfg)
             lockOverlay.Visible = true
             lockOverlay.GroupTransparency = 1
             lockScale.Scale = 1.4
-            lockShackle.Position = UDim2.fromOffset(45, 30)             -- shackle open
+            lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)          -- shackle open
             Tween(lockOverlay, .16, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
             Tween(lockScale, .5, { Scale = 1 }, Enum.EasingStyle.Back)
-            Tween(lockShackle, .3, { Position = UDim2.fromOffset(45, 40) }, Enum.EasingStyle.Back) -- snaps shut
+            Tween(lockShackle, .3, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Back) -- snaps shut
             lockBody.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             Tween(lockBody, .4, { BackgroundColor3 = Theme.Accent })
             pulse()
@@ -1775,12 +1752,12 @@ function Library:CreateWindow(cfg)
         lockOverlay.Visible = true
         if locked then
             -- Held while locked: wind the shackle back open to signal unlock.
-            Tween(lockShackle, HOLD_TIME, { Position = UDim2.fromOffset(45, 30) }, Enum.EasingStyle.Quad)
+            Tween(lockShackle, HOLD_TIME, { Position = UDim2.new(0.5, 0, 0.5, -9) }, Enum.EasingStyle.Quad)
             return
         end
         lockOverlay.GroupTransparency = 1
         lockScale.Scale = 0.45
-        lockShackle.Position = UDim2.fromOffset(45, 30)
+        lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)
         Tween(lockOverlay, HOLD_TIME, { GroupTransparency = 0.35 }, Enum.EasingStyle.Quad)
         Tween(lockScale, HOLD_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad)
     end
@@ -1789,7 +1766,7 @@ function Library:CreateWindow(cfg)
         charging = false
         if locked then
             -- Released early while locked: snap the lock shut again.
-            Tween(lockShackle, .2, { Position = UDim2.fromOffset(45, 40) }, Enum.EasingStyle.Quad)
+            Tween(lockShackle, .2, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Quad)
             return
         end
         Tween(lockOverlay, .18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad).Completed:Connect(function()
@@ -3272,6 +3249,300 @@ function Library:CreateWindow(cfg)
                 Players.PlayerAdded:Connect(refresh)
                 Players.PlayerRemoving:Connect(refresh)
                 return { Frame = box, Avatar = avImg, SetPlayerCount = refresh }
+            end
+
+            -- Full-width "Player Search" board. A search field sits at the top and
+            -- a live, scrollable roster of the whole server fills the rest of the
+            -- panel. Every row carries the player's avatar, display name, studs,
+            -- a spectate / teleport / favourite action set and a health bar.
+            -- The host feeds it through callbacks (GetPlayers / GetStats /
+            -- OnSpectate / OnTeleport / OnFavourite) so the library stays
+            -- game-agnostic; favourites (pinning) are owned here.
+            function Sub:AddPlayerSearch(o)
+                o = o or {}
+                local pad = 12
+                local H = o.Height or 377
+
+                -- Full-width holder that pushes the (unused) columns below it,
+                -- exactly like AddHeader does. Its width tracks the page so the
+                -- rail flip needs no extra reflow bookkeeping.
+                local holder = New("Frame", {
+                    Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(0, fullH),
+                    BackgroundTransparency = 1, ZIndex = 3, Parent = page,
+                })
+                fullH += H + 8
+                Sub.Left.Position  = UDim2.fromOffset(0, fullH)
+                Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
+                local ch = math.max(0, 377 - fullH)
+                Sub.Left.Size  = UDim2.fromOffset(COL_W, ch)
+                Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
+                Sub._colY = fullH
+
+                local box = New("Frame", {
+                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
+                    BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
+                }, { Corner(16), Stroke() })
+                themedGradient({ Rotation = 0, Parent = box }, panelTint)
+
+                Label({ Text = string.upper(o.Title or "PLAYER SEARCH"), Font = Theme.FontBold, TextSize = 15,
+                    TextColor3 = Theme.Text, TextTransparency = 0.2,
+                    Size = UDim2.new(1, -pad * 2, 0, 16), Position = UDim2.fromOffset(pad, 7), Parent = box })
+                local countLabel = Label({ Text = "0 ONLINE", Font = Theme.Font, TextSize = 12, TextColor3 = Theme.Accent,
+                    Size = UDim2.new(1, -pad * 2, 0, 16), Position = UDim2.fromOffset(pad, 8),
+                    TextXAlignment = Enum.TextXAlignment.Right, Parent = box })
+
+                -- ---------- search field ----------
+                local searchH = 44
+                local searchBar = New("Frame", {
+                    Size = UDim2.new(1, -pad * 2, 0, searchH), Position = UDim2.fromOffset(pad, 30),
+                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = box,
+                }, { Corner(12), Stroke() })
+                -- Drawn magnifier glyph (no asset dependency).
+                local mag = New("Frame", { Size = UDim2.fromOffset(searchH, searchH), BackgroundTransparency = 1, Parent = searchBar })
+                local magRing = New("Frame", { Size = UDim2.fromOffset(15, 15), AnchorPoint = Vector2.new(.5, .5),
+                    Position = UDim2.fromOffset(searchH * 0.5, searchH * 0.5 - 2), BackgroundTransparency = 1, Parent = mag },
+                    { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
+                do local s = magRing:FindFirstChildOfClass("UIStroke"); if s then s.Thickness = 2 end end
+                New("Frame", { Size = UDim2.fromOffset(8, 2), AnchorPoint = Vector2.new(.5, .5), Rotation = 45,
+                    Position = UDim2.fromOffset(searchH * 0.5 + 8, searchH * 0.5 + 7), BackgroundColor3 = Theme.TextDisabled,
+                    BackgroundTransparency = 0.2, BorderSizePixel = 0, Parent = mag }, { Corner(100) })
+                local input = New("TextBox", {
+                    Size = UDim2.new(1, -(searchH + 10), 1, -8), Position = UDim2.fromOffset(searchH + 2, 4),
+                    BackgroundTransparency = 1, Font = Theme.Font, TextSize = 16, TextColor3 = Theme.Text,
+                    TextXAlignment = Enum.TextXAlignment.Left, Text = "", ClearTextOnFocus = false,
+                    PlaceholderText = o.Placeholder or "Search players...", PlaceholderColor3 = Theme.TextDisabled,
+                    Parent = searchBar,
+                })
+
+                -- ---------- roster ----------
+                local listY = 30 + searchH + 10
+                local list = New("ScrollingFrame", {
+                    Size = UDim2.new(1, -pad * 2, 1, -(listY + pad)), Position = UDim2.fromOffset(pad, listY),
+                    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+                    ScrollBarImageColor3 = Theme.Accent, CanvasSize = UDim2.new(),
+                    AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box,
+                }, {
+                    New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+                })
+
+                local rowH, btnS, gapB, padR = 56, 32, 8, 8
+                local hpW, studsW = 126, 84
+                -- Space the right-hand cluster eats, measured from the row edge
+                -- (health, star, teleport, eye, studs) so the name can be sized.
+                local reserve = padR + hpW + gapB + (btnS + gapB) * 3 + studsW + 10
+                local nameX = 8 + 40 + 10
+                local avatarCache = {}
+
+                local pinned, rows, query = {}, {}, ""
+                -- Pin state can be owned by the host (so favourites persist across
+                -- sessions); when o.IsPinned is supplied we defer to it, otherwise
+                -- the panel keeps its own set.
+                local function isPinned(entry)
+                    if o.IsPinned then return o.IsPinned(entry) and true or false end
+                    return pinned[entry.UserId or entry.Name] and true or false
+                end
+
+                local function drawEye(btn)
+                    local ring = New("Frame", { Size = UDim2.fromOffset(19, 12), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.fromScale(.5, .5), BackgroundTransparency = 1, Parent = btn }, { Corner(100), Stroke(Theme.Text, 0.1) })
+                    local st = ring:FindFirstChildOfClass("UIStroke"); if st then st.Thickness = 2 end
+                    New("Frame", { Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.fromScale(.5, .5), BackgroundColor3 = Theme.Text, BorderSizePixel = 0, Parent = ring }, { Corner(100) })
+                end
+                local function drawArrow(btn)
+                    New("Frame", { Size = UDim2.fromOffset(13, 2), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.fromScale(.5, .5), BackgroundColor3 = Theme.Text, BorderSizePixel = 0, Parent = btn }, { Corner(100) })
+                    New("Frame", { Size = UDim2.fromOffset(8, 2), AnchorPoint = Vector2.new(.5, .5), Rotation = 45,
+                        Position = UDim2.new(.5, 6, .5, -3), BackgroundColor3 = Theme.Text, BorderSizePixel = 0, Parent = btn }, { Corner(100) })
+                    New("Frame", { Size = UDim2.fromOffset(8, 2), AnchorPoint = Vector2.new(.5, .5), Rotation = -45,
+                        Position = UDim2.new(.5, 6, .5, 3), BackgroundColor3 = Theme.Text, BorderSizePixel = 0, Parent = btn }, { Corner(100) })
+                end
+                local function drawStar(btn, color)
+                    local fade = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+                    })
+                    New("Frame", { Size = UDim2.fromOffset(3, 18), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.fromScale(.5, .5), BackgroundColor3 = color, BorderSizePixel = 0, Parent = btn },
+                        { Corner(100), New("UIGradient", { Rotation = 90, Transparency = fade }) })
+                    New("Frame", { Size = UDim2.fromOffset(18, 3), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.fromScale(.5, .5), BackgroundColor3 = color, BorderSizePixel = 0, Parent = btn },
+                        { Corner(100), New("UIGradient", { Rotation = 0, Transparency = fade }) })
+                end
+                local function pulse(obj)
+                    local sc = obj:FindFirstChildOfClass("UIScale") or New("UIScale", { Scale = 1, Parent = obj })
+                    sc.Scale = 0.8
+                    Tween(sc, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingStyle.Out)
+                end
+
+                local buildRow, Rebuild
+
+                buildRow = function(entry)
+                    local key = entry.UserId or entry.Name
+                    local pinnedNow = isPinned(entry)
+                    local row = New("Frame", {
+                        Name = "Row", Size = UDim2.new(1, -6, 0, rowH), BackgroundColor3 = Theme.FrameInactive,
+                        BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = list,
+                    }, { Corner(12), Stroke(Theme.Border, 0.85) })
+
+                    -- avatar
+                    local av = New("Frame", {
+                        Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(8, (rowH - 40) / 2),
+                        BackgroundColor3 = Theme.Button, Parent = row,
+                    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
+                    local avImg = New("ImageLabel", {
+                        Size = UDim2.new(1, -3, 1, -3), AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+                        BackgroundTransparency = 1, Image = "", Parent = av,
+                    }, { Corner(100) })
+                    local uid = entry.UserId
+                    if uid then
+                        if avatarCache[uid] then
+                            avImg.Image = avatarCache[uid]
+                        else
+                            task.spawn(function()
+                                local ok, img = pcall(function()
+                                    return Players:GetUserThumbnailAsync(uid, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+                                end)
+                                if ok and img then avatarCache[uid] = img; avImg.Image = img end
+                            end)
+                        end
+                    end
+
+                    -- name / @username
+                    Label({ Text = entry.DisplayName or entry.Name or "?", Font = Theme.FontBold, TextSize = 15,
+                        TextColor3 = Theme.Text, Size = UDim2.new(1, -(nameX + reserve), 0, 18),
+                        Position = UDim2.fromOffset(nameX, 10), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+                    Label({ Text = "@" .. tostring(entry.Name or "?"), Font = Theme.Font, TextSize = 12,
+                        TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -(nameX + reserve), 0, 14),
+                        Position = UDim2.fromOffset(nameX, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+
+                    -- studs read-out (right cluster, leftmost)
+                    local studs = Label({ Text = "-", Font = Theme.FontBold, TextSize = 14, TextColor3 = Theme.Accent,
+                        Size = UDim2.fromOffset(studsW, 18), AnchorPoint = Vector2.new(1, .5),
+                        Position = UDim2.new(1, -(padR + hpW + gapB + (btnS + gapB) * 3), .5, 0),
+                        TextXAlignment = Enum.TextXAlignment.Right, Parent = row })
+
+                    -- health bar (far right)
+                    local hp = New("Frame", {
+                        Size = UDim2.fromOffset(hpW, 14), AnchorPoint = Vector2.new(1, .5),
+                        Position = UDim2.new(1, -padR, .5, 0), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = row,
+                    }, { Corner(100), Stroke(Theme.Border, 0.85) })
+                    local hpFill = New("Frame", {
+                        Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(70, 200, 110),
+                        BorderSizePixel = 0, Parent = hp,
+                    }, { Corner(100) })
+                    local hpTxt = Label({ Text = "-", Font = Theme.FontBold, TextSize = 11, TextColor3 = Theme.Text,
+                        Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Parent = hp })
+
+                    local function mkBtn(rightOffset, drawer)
+                        local b = New("TextButton", {
+                            Size = UDim2.fromOffset(btnS, btnS), AnchorPoint = Vector2.new(1, .5),
+                            Position = UDim2.new(1, -rightOffset, .5, 0), BackgroundColor3 = Theme.Button,
+                            BackgroundTransparency = 0.1, AutoButtonColor = false, Text = "", Parent = row,
+                        }, { Corner(9), Stroke(Theme.Border, 0.85) })
+                        drawer(b)
+                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
+                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                        return b
+                    end
+                    local starBtn = mkBtn(padR + hpW + gapB, function(b)
+                        drawStar(b, pinnedNow and Theme.Accent or Theme.TextDisabled)
+                    end)
+                    if pinnedNow then starBtn.BackgroundColor3 = Theme.ButtonActive end
+                    local tpBtn  = mkBtn(padR + hpW + gapB + (btnS + gapB), drawArrow)
+                    local eyeBtn = mkBtn(padR + hpW + gapB + (btnS + gapB) * 2, drawEye)
+
+                    eyeBtn.MouseButton1Click:Connect(function()
+                        pulse(eyeBtn)
+                        if o.OnSpectate then task.spawn(o.OnSpectate, entry) end
+                    end)
+                    tpBtn.MouseButton1Click:Connect(function()
+                        pulse(tpBtn)
+                        if o.OnTeleport then task.spawn(o.OnTeleport, entry) end
+                    end)
+                    starBtn.MouseButton1Click:Connect(function()
+                        pulse(starBtn)
+                        if o.IsPinned then
+                            if o.OnFavourite then pcall(o.OnFavourite, entry, not isPinned(entry)) end
+                        else
+                            pinned[key] = (not pinned[key]) and true or nil
+                            if o.OnFavourite then pcall(o.OnFavourite, entry, pinned[key] and true or false) end
+                        end
+                        Rebuild()
+                    end)
+
+                    local r = { frame = row, entry = entry }
+                    r.SetStats = function(studsV, health, maxHealth)
+                        if studsV ~= nil then studs.Text = tostring(studsV) end
+                        local h = tonumber(health) or 0
+                        local m = tonumber(maxHealth) or 0
+                        local frac = (m > 0) and math.clamp(h / m, 0, 1) or 0
+                        hpFill.Size = UDim2.new(frac, 0, 1, 0)
+                        hpFill.BackgroundColor3 = Color3.fromRGB(220, 45, 45):Lerp(Color3.fromRGB(70, 200, 110), frac)
+                        hpTxt.Text = string.format("%d", math.floor(h + 0.5))
+                    end
+                    return r
+                end
+
+                local function matches(entry)
+                    if query == "" then return true end
+                    local n = string.lower(tostring(entry.Name or ""))
+                    local d = string.lower(tostring(entry.DisplayName or ""))
+                    return string.find(n, query, 1, true) ~= nil or string.find(d, query, 1, true) ~= nil
+                end
+
+                local function applyFilter()
+                    local shown = 0
+                    for _, r in pairs(rows) do
+                        local v = matches(r.entry)
+                        r.frame.Visible = v
+                        if v then shown += 1 end
+                    end
+                    countLabel.Text = shown .. " ONLINE"
+                end
+
+                Rebuild = function()
+                    for _, r in pairs(rows) do r.frame:Destroy() end
+                    rows = {}
+                    local players = (o.GetPlayers and o.GetPlayers()) or {}
+                    table.sort(players, function(a, b)
+                        local pa = isPinned(a) and 0 or 1
+                        local pb = isPinned(b) and 0 or 1
+                        if pa ~= pb then return pa < pb end
+                        return string.lower(tostring(a.DisplayName or a.Name or "")) < string.lower(tostring(b.DisplayName or b.Name or ""))
+                    end)
+                    local order = 0
+                    for _, entry in ipairs(players) do
+                        order += 1
+                        local r = buildRow(entry)
+                        r.frame.LayoutOrder = order
+                        rows[entry.UserId or entry.Name] = r
+                    end
+                    applyFilter()
+                end
+
+                input:GetPropertyChangedSignal("Text"):Connect(function()
+                    query = string.lower(input.Text or "")
+                    applyFilter()
+                end)
+                Players.PlayerAdded:Connect(function() task.defer(Rebuild) end)
+                Players.PlayerRemoving:Connect(function(p) rows[p.UserId] = nil; task.defer(Rebuild) end)
+
+                -- Live stat refresh (studs / health) without rebuilding rows.
+                task.spawn(function()
+                    while box.Parent do
+                        if o.GetStats then
+                            for _, r in pairs(rows) do
+                                local ok, st = pcall(o.GetStats, r.entry)
+                                if ok and st then r.SetStats(st.Studs, st.Health, st.MaxHealth) end
+                            end
+                        end
+                        task.wait(0.25)
+                    end
+                end)
+
+                Rebuild()
+                return { Frame = box, Refresh = Rebuild }
             end
 
             table.insert(Tab.Subtabs, Sub)

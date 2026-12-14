@@ -1162,16 +1162,19 @@ function Library:CreateWindow(cfg)
     end)
 
     -- The menus (group boxes) get the same treatment as the tab bubble: a chasing
-    -- light band that also breathes in and out. All borders share one loop.
+    -- light band that also breathes in and out. All borders share one loop, which
+    -- idles while the window is closed so the extra borders cost nothing hidden.
     task.spawn(function()
         local clock = 0
         while main.Parent do
             clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.2) + 1) * 0.5
-            for _, s in ipairs(boxPulses) do
-                if s.Parent then
-                    s.Transparency = 0.5 + (1 - wave) * 0.35
-                    s.Thickness = 1 + wave * 1.2
+            if main.Visible then
+                local wave = (math.sin(clock * 2.2) + 1) * 0.5
+                for _, s in ipairs(boxPulses) do
+                    if s.Parent then
+                        s.Transparency = 0.5 + (1 - wave) * 0.35
+                        s.Thickness = 1 + wave * 1.2
+                    end
                 end
             end
         end
@@ -2122,6 +2125,11 @@ function Library:CreateWindow(cfg)
                     Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 end
                 local boxStroke = Stroke(Theme.Border, 0.78)
+                -- Every menu panel wears the same chasing light band as the tab
+                -- bubble: makeGlow adds the moving highlight (and keeps it following
+                -- the theme) while boxPulses makes it breathe on the shared loop.
+                makeGlow(boxStroke)
+                table.insert(boxPulses, boxStroke)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
@@ -3063,10 +3071,13 @@ function Library:CreateWindow(cfg)
                 -- this vertical offset when it widens the columns.
                 Sub._colY = fullH
 
+                local headStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
                     BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(16), Stroke() })
+                }, { Corner(16), headStroke })
+                makeGlow(headStroke)
+                table.insert(boxPulses, headStroke)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3286,10 +3297,13 @@ function Library:CreateWindow(cfg)
                 Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
                 Sub._colY = fullH
 
+                local boardStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
                     BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(16), Stroke() })
+                }, { Corner(16), boardStroke })
+                makeGlow(boardStroke)
+                table.insert(boxPulses, boardStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
 
                 Label({ Text = string.upper(o.Title or "PLAYER SEARCH"), Font = Theme.FontBold, TextSize = 15,
@@ -3358,6 +3372,8 @@ function Library:CreateWindow(cfg)
                 end
 
                 local pinned, rows, query, ordered = {}, {}, "", {}
+                -- Registry of avatar rings driven by the single shared loop below.
+                local rings = {}
                 -- Pin state can be owned by the host (so favourites persist across
                 -- sessions); when o.IsPinned is supplied we defer to it, otherwise
                 -- the panel keeps its own set.
@@ -3651,22 +3667,16 @@ function Library:CreateWindow(cfg)
                         }),
                         Parent = avStroke,
                     })
-                    task.spawn(function()
-                        -- Rows are rebuilt constantly, so the ring is NOT registered in the
-                        -- global theme-gradient list (that would grow without bound). It
-                        -- instead re-reads the accent here, picking up theme changes within
-                        -- one frame, and exits as soon as the row is destroyed.
-                        local rot, lastAccent = 0, Theme.Accent
-                        while av.Parent do
-                            if Theme.Accent ~= lastAccent then
-                                lastAccent = Theme.Accent
-                                avRing.Color = ringColors()
-                            end
-                            avRing.Rotation = rot
-                            rot = (rot + 3.2) % 360
-                            task.wait(0.03)
-                        end
-                    end)
+                    -- The ring is spun by ONE shared loop for the whole board (see
+                    -- below) instead of a task.spawn per row: a full server used to run
+                    -- dozens of threads here. That loop only touches the rings whose row
+                    -- is on screen, and only while the board itself is shown, and it
+                    -- re-reads Theme.Accent so it still follows theme changes. It is NOT
+                    -- registered in themeGradients (rows rebuild constantly, which would
+                    -- grow that list without bound).
+                    local ringEntry = { ring = avRing, frame = row, phase = math.random() * 360 }
+                    rings[ringEntry] = true
+                    row.Destroying:Connect(function() rings[ringEntry] = nil end)
                     local avImg = New("ImageLabel", {
                         Size = UDim2.new(1, -3, 1, -3), AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
                         BackgroundTransparency = 1, Image = "", Parent = av,
@@ -3866,6 +3876,41 @@ function Library:CreateWindow(cfg)
                             end
                         end
                         task.wait(0.25)
+                    end
+                end)
+
+                -- Single shared avatar-ring driver. One loop serves the whole board
+                -- instead of a thread per row, and it does nothing at all unless the
+                -- board is on screen (tab selected, subtab shown, menu open) and it only
+                -- advances the rings that are inside the scroll viewport. Inactive or
+                -- backgrounded, this costs one idle task.wait per tick.
+                task.spawn(function()
+                    local ringAccent, rot = Theme.Accent, 0
+                    local function boardShown()
+                        local o = box
+                        while o and o ~= Window.Gui do
+                            if o:IsA("GuiObject") and not o.Visible then return false end
+                            o = o.Parent
+                        end
+                        return o == Window.Gui and Window.Gui.Enabled
+                    end
+                    while box.Parent do
+                        if boardShown() then
+                            if Theme.Accent ~= ringAccent then
+                                ringAccent = Theme.Accent
+                                for e in pairs(rings) do e.ring.Color = ringColors() end
+                            end
+                            local top = list.AbsolutePosition.Y
+                            local bottom = top + list.AbsoluteWindowSize.Y
+                            for e in pairs(rings) do
+                                local y = e.frame.AbsolutePosition.Y
+                                if y + e.frame.AbsoluteSize.Y > top and y < bottom then
+                                    e.ring.Rotation = rot + e.phase
+                                end
+                            end
+                            rot = (rot + 3.2) % 360
+                        end
+                        task.wait(0.03)
                     end
                 end)
 

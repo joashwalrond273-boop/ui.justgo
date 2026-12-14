@@ -3798,6 +3798,204 @@ local function buildESP(Window, Tab, IconSet)
         updateAllESP()
     end
 
+    -- ---------- Admin Check FX ----------
+    -- Four stacked, slightly-transparent black boxes above every player's head:
+    --   1) Shielding?   YES / NO   (YES green, NO red)
+    --   2) Swimming?    YES / NO   (YES green, NO red)
+    --   3) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
+    --   4) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
+    local ADMIN_SPEED_LIMIT = 22.4
+    local ADMIN_ROW_H  = 16
+    local ADMIN_WIDTH  = 190
+    local ADMIN_BOX_TR = 0.4                          -- "slightly transparent" black
+    local ADMIN_GREEN  = Color3.fromRGB(0, 230, 90)
+    local ADMIN_RED    = Color3.fromRGB(255, 60, 60)
+    local ADMIN_WHITE  = Color3.fromRGB(255, 255, 255)
+
+    local adminESPs = {}
+    local adminPrev = 0
+
+    -- Cache the shield-hold animation ids from our own PlayerScripts; remote
+    -- players play the same assets, so we can match them by AnimationId.
+    local adminShieldIds
+    local function getShieldAnimIds()
+        if adminShieldIds then return adminShieldIds end
+        local set = {}
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if ps then
+            for _, name in ipairs({ "HoldShield", "HoldKatanaShield" }) do
+                local anim = ps:FindFirstChild(name, true)
+                if anim and anim:IsA("Animation") and anim.AnimationId ~= "" then
+                    set[anim.AnimationId] = true
+                end
+            end
+        end
+        adminShieldIds = set
+        return set
+    end
+
+    local ADMIN_SHIELD_ATTRS = { "Shielding", "IsShielding", "isShielding", "shielding", "IsShieldingClient" }
+    local function isPlayerShielding(player, char)
+        if player:GetAttribute("IsShieldingClient") == true then return true end
+        if not char then return false end
+        for _, attr in ipairs(ADMIN_SHIELD_ATTRS) do
+            if char:GetAttribute(attr) == true then return true end
+        end
+        local ids = getShieldAnimIds()
+        if next(ids) then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local animator = hum and hum:FindFirstChildOfClass("Animator")
+            if animator then
+                local shielding = false
+                pcall(function()
+                    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                        local anim = track.Animation
+                        if anim and ids[anim.AnimationId] then shielding = true; break end
+                    end
+                end)
+                if shielding then return true end
+            end
+        end
+        return false
+    end
+
+    local function isPlayerSwimming(char, hum)
+        if hum and hum:GetState() == Enum.HumanoidStateType.Swimming then return true end
+        if char and char:GetAttribute("inWater") then return true end
+        return false
+    end
+
+    local function adminYesNo(on)
+        if on then return '<font color="rgb(0,230,90)">YES</font>' end
+        return '<font color="rgb(255,60,60)">NO</font>'
+    end
+
+    local function removeAdminEntry(player)
+        local entry = adminESPs[player]
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            adminESPs[player] = nil
+        end
+    end
+
+    local function clearAdminCheck()
+        for player in pairs(adminESPs) do removeAdminEntry(player) end
+        table.clear(adminESPs)
+    end
+
+    local function makeAdminRow(parent, index)
+        local row = Instance.new("TextLabel")
+        row.Name = "Row" .. index
+        row.Size = UDim2.new(1, 0, 0, ADMIN_ROW_H)
+        row.Position = UDim2.new(0, 0, 0, (index - 1) * ADMIN_ROW_H)
+        row.BackgroundColor3 = Color3.new(0, 0, 0)
+        row.BackgroundTransparency = ADMIN_BOX_TR
+        row.BorderSizePixel = 0
+        row.RichText = true
+        row.Text = ""
+        row.TextColor3 = ADMIN_WHITE
+        row.TextStrokeTransparency = 0.4
+        row.TextStrokeColor3 = Color3.new(0, 0, 0)
+        row.Font = ESP_FONT
+        row.TextSize = 12
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.TextYAlignment = Enum.TextYAlignment.Center
+        row.Parent = parent
+        return row
+    end
+
+    local function getOrCreateAdmin(player)
+        if player == LocalPlayer then return nil end
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 then
+            local stale = adminESPs[player]
+            if stale and stale.billboard and stale.billboard.Enabled then stale.billboard.Enabled = false end
+            return nil
+        end
+
+        local entry = adminESPs[player]
+        if entry and entry.character == char and entry.root == root then
+            return entry
+        end
+        if entry then removeAdminEntry(player) end
+
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_AdminCheck"
+        billboard.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H * 4)
+        billboard.StudsOffset = Vector3.new(0, 5.0, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.MaxDistance = flagVal("esp_maxdist") or 500
+        billboard.Parent = getESPFolder()
+
+        entry = {
+            player = player, character = char, root = root, hum = hum,
+            billboard = billboard,
+            r1 = makeAdminRow(billboard, 1),
+            r2 = makeAdminRow(billboard, 2),
+            r3 = makeAdminRow(billboard, 3),
+            r4 = makeAdminRow(billboard, 4),
+            maxSpeed = 0,
+        }
+        adminESPs[player] = entry
+        return entry
+    end
+
+    local function setAdminRow(row, text, color)
+        if row.Text ~= text then row.Text = text end
+        if color and row.TextColor3 ~= color then row.TextColor3 = color end
+    end
+
+    local function updateAdminCheck()
+        if flagVal("esp_admincheck") ~= true then return end
+        local now = tick()
+        if now - adminPrev < 0.1 then return end
+        adminPrev = now
+
+        local myRoot = getRootPart()
+        local myPos = myRoot and myRoot.Position
+        local maxDist = flagVal("esp_maxdist") or 500
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local entry = getOrCreateAdmin(player)
+                if entry then
+                    local root = entry.root
+                    if entry.billboard.MaxDistance ~= maxDist then entry.billboard.MaxDistance = maxDist end
+                    local dist = myPos and (root.Position - myPos).Magnitude or 0
+                    local inRange = dist <= maxDist
+                    if entry.billboard.Enabled ~= inRange then entry.billboard.Enabled = inRange end
+                    if inRange then
+                        local v = root.AssemblyLinearVelocity
+                        local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
+                        if speed > entry.maxSpeed then entry.maxSpeed = speed end
+
+                        setAdminRow(entry.r1, "Shielding? " .. adminYesNo(isPlayerShielding(player, entry.character)), ADMIN_WHITE)
+                        setAdminRow(entry.r2, "Swimming? " .. adminYesNo(isPlayerSwimming(entry.character, entry.hum)), ADMIN_WHITE)
+                        setAdminRow(entry.r3, string.format("Max Spd: %.1f", entry.maxSpeed),
+                            entry.maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
+                        setAdminRow(entry.r4, string.format("Approx Spd: %.1f", speed),
+                            speed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_GREEN)
+                    end
+                end
+            end
+        end
+    end
+
+    local function toggleAdminCheck(on)
+        disconnect("AdminCheck_Loop")
+        disconnect("AdminCheck_Removing")
+        if not on then
+            clearAdminCheck()
+            return
+        end
+        track("AdminCheck_Loop", LoopConnect(updateAdminCheck))
+        track("AdminCheck_Removing", Players.PlayerRemoving:Connect(removeAdminEntry))
+        updateAdminCheck()
+    end
+
     -- ---------- Cursor / crosshair ----------
     -- A centered HUD drawn with the Drawing API: dot, cross, X, ring, arrowhead
     -- and cross-with-dot. It runs on its own loop so it shows regardless of the
@@ -5087,6 +5285,8 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then updateESPDrawings() end end })
     espG:AddCheckbox({ Name = "Show Speed", Flag = "esp_speed", Notify = false,
         Callback = function(v) if ready then toggleSpeedESP(v) end end })
+    espG:AddCheckbox({ Name = "Admin Check FX", Flag = "esp_admincheck", Notify = false,
+        Callback = function(v) if ready then toggleAdminCheck(v) end end })
     espG:AddCheckbox({ Name = "Reach ESP", Flag = "esp_reach", Notify = false,
         Callback = function(v) if ready then toggleReachESP(v) end end })
     espG:AddSlider({ Name = "Box Thickness", Min = 1, Max = 5, Default = 1, Flag = "esp_box_thick",

@@ -3805,9 +3805,13 @@ local function buildESP(Window, Tab, IconSet)
     --   3) Max Spd:     <fastest horizontal speed ever seen>  (white, red past 22.4)
     --   4) Approx Spd:  <current horizontal speed>            (green, red past 22.4)
     local ADMIN_SPEED_LIMIT = 22.4
-    local ADMIN_ROW_H  = 16
-    local ADMIN_WIDTH  = 190
-    local ADMIN_BOX_TR = 0.4                          -- "slightly transparent" black
+    local ADMIN_ROW_H   = 15                          -- box height (px at full size)
+    local ADMIN_GAP     = 4                            -- space between the boxes
+    local ADMIN_WIDTH   = 170                          -- box width (px at full size)
+    local ADMIN_TEXT    = 12                           -- text size (px at full size)
+    local ADMIN_BOX_TR  = 0.4                          -- "slightly transparent" black
+    local ADMIN_REF_DIST = 40                          -- full size within this range
+    local ADMIN_MIN_F    = 0.5                         -- smallest size scale (far away)
     local ADMIN_GREEN  = Color3.fromRGB(0, 230, 90)
     local ADMIN_RED    = Color3.fromRGB(255, 60, 60)
     local ADMIN_WHITE  = Color3.fromRGB(255, 255, 255)
@@ -3886,8 +3890,8 @@ local function buildESP(Window, Tab, IconSet)
     local function makeAdminRow(parent, index)
         local row = Instance.new("TextLabel")
         row.Name = "Row" .. index
-        row.Size = UDim2.new(1, 0, 0, ADMIN_ROW_H)
-        row.Position = UDim2.new(0, 0, 0, (index - 1) * ADMIN_ROW_H)
+        row.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H)
+        row.Position = UDim2.fromOffset(0, (index - 1) * (ADMIN_ROW_H + ADMIN_GAP))
         row.BackgroundColor3 = Color3.new(0, 0, 0)
         row.BackgroundTransparency = ADMIN_BOX_TR
         row.BorderSizePixel = 0
@@ -3897,11 +3901,37 @@ local function buildESP(Window, Tab, IconSet)
         row.TextStrokeTransparency = 0.4
         row.TextStrokeColor3 = Color3.new(0, 0, 0)
         row.Font = ESP_FONT
-        row.TextSize = 12
+        row.TextSize = ADMIN_TEXT
         row.TextXAlignment = Enum.TextXAlignment.Left
         row.TextYAlignment = Enum.TextYAlignment.Center
         row.Parent = parent
         return row
+    end
+
+    -- Size the box stack for the current distance: full size within
+    -- ADMIN_REF_DIST, then shrink with distance so the boxes keep a constant
+    -- in-world look instead of staying a fixed pixel size and looking oversized
+    -- above far-away players.
+    local function applyAdminLayout(entry, factor)
+        local w   = ADMIN_WIDTH * factor
+        local rh  = ADMIN_ROW_H * factor
+        local gap = ADMIN_GAP * factor
+        local ts  = math.max(7, math.floor(ADMIN_TEXT * factor + 0.5))
+        local total = rh * 4 + gap * 3
+
+        local bb = entry.billboard
+        local bsize = UDim2.fromOffset(w, total)
+        if bb.Size ~= bsize then bb.Size = bsize end
+
+        local rows = entry.rows
+        for i = 1, 4 do
+            local row = rows[i]
+            local pos = UDim2.fromOffset(0, (i - 1) * (rh + gap))
+            local rsz = UDim2.fromOffset(w, rh)
+            if row.Position ~= pos then row.Position = pos end
+            if row.Size ~= rsz then row.Size = rsz end
+            if row.TextSize ~= ts then row.TextSize = ts end
+        end
     end
 
     local function getOrCreateAdmin(player)
@@ -3923,8 +3953,8 @@ local function buildESP(Window, Tab, IconSet)
 
         local billboard = Instance.new("BillboardGui")
         billboard.Name = "NEVERLOSE_AdminCheck"
-        billboard.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H * 4)
-        billboard.StudsOffset = Vector3.new(0, 5.0, 0)
+        billboard.Size = UDim2.fromOffset(ADMIN_WIDTH, ADMIN_ROW_H * 4 + ADMIN_GAP * 3)
+        billboard.StudsOffset = Vector3.new(0, 6.0, 0)
         billboard.AlwaysOnTop = true
         billboard.Adornee = root
         billboard.MaxDistance = flagVal("esp_maxdist") or 500
@@ -3933,10 +3963,12 @@ local function buildESP(Window, Tab, IconSet)
         entry = {
             player = player, character = char, root = root, hum = hum,
             billboard = billboard,
-            r1 = makeAdminRow(billboard, 1),
-            r2 = makeAdminRow(billboard, 2),
-            r3 = makeAdminRow(billboard, 3),
-            r4 = makeAdminRow(billboard, 4),
+            rows = {
+                makeAdminRow(billboard, 1),
+                makeAdminRow(billboard, 2),
+                makeAdminRow(billboard, 3),
+                makeAdminRow(billboard, 4),
+            },
             maxSpeed = 0,
         }
         adminESPs[player] = entry
@@ -3968,15 +4000,22 @@ local function buildESP(Window, Tab, IconSet)
                     local inRange = dist <= maxDist
                     if entry.billboard.Enabled ~= inRange then entry.billboard.Enabled = inRange end
                     if inRange then
+                        -- Keep a distance-independent look: full size within
+                        -- ADMIN_REF_DIST, then shrink so the boxes do not blow
+                        -- up on screen as the player gets farther away.
+                        local factor = math.clamp(ADMIN_REF_DIST / math.max(dist, 1), ADMIN_MIN_F, 1)
+                        applyAdminLayout(entry, factor)
+
                         local v = root.AssemblyLinearVelocity
                         local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
                         if speed > entry.maxSpeed then entry.maxSpeed = speed end
 
-                        setAdminRow(entry.r1, "Shielding? " .. adminYesNo(isPlayerShielding(player, entry.character)), ADMIN_WHITE)
-                        setAdminRow(entry.r2, "Swimming? " .. adminYesNo(isPlayerSwimming(entry.character, entry.hum)), ADMIN_WHITE)
-                        setAdminRow(entry.r3, string.format("Max Spd: %.1f", entry.maxSpeed),
+                        local rows = entry.rows
+                        setAdminRow(rows[1], "Shielding? " .. adminYesNo(isPlayerShielding(player, entry.character)), ADMIN_WHITE)
+                        setAdminRow(rows[2], "Swimming? " .. adminYesNo(isPlayerSwimming(entry.character, entry.hum)), ADMIN_WHITE)
+                        setAdminRow(rows[3], string.format("Max Spd: %.1f", entry.maxSpeed),
                             entry.maxSpeed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_WHITE)
-                        setAdminRow(entry.r4, string.format("Approx Spd: %.1f", speed),
+                        setAdminRow(rows[4], string.format("Approx Spd: %.1f", speed),
                             speed > ADMIN_SPEED_LIMIT and ADMIN_RED or ADMIN_GREEN)
                     end
                 end

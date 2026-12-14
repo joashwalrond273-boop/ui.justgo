@@ -3371,7 +3371,10 @@ function Library:CreateWindow(cfg)
                 local function pulse(obj)
                     local sc = obj:FindFirstChildOfClass("UIScale") or New("UIScale", { Scale = 1, Parent = obj })
                     sc.Scale = 0.8
-                    Tween(sc, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingStyle.Out)
+                    -- 5th arg is an EasingDirection, not an EasingStyle. Passing
+                    -- Enum.EasingStyle.Out threw here, so every row button errored
+                    -- out before its action (spectate / teleport / pin) could run.
+                    Tween(sc, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
                 end
 
                 local buildRow, Rebuild

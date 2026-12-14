@@ -3315,10 +3315,11 @@ function Library:CreateWindow(cfg)
 
                 -- ---------- search field ----------
                 local searchH = 44
+                local barStroke = Stroke()
                 local searchBar = New("Frame", {
                     Size = UDim2.new(1, -pad * 2, 0, searchH), Position = UDim2.fromOffset(pad, 30),
                     BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = box,
-                }, { Corner(12), Stroke() })
+                }, { Corner(12), barStroke })
                 -- Drawn magnifier glyph (no asset dependency).
                 local mag = New("Frame", { Size = UDim2.fromOffset(searchH, searchH), BackgroundTransparency = 1, Parent = searchBar })
                 local magRing = New("Frame", { Size = UDim2.fromOffset(15, 15), AnchorPoint = Vector2.new(.5, .5),
@@ -3335,6 +3336,19 @@ function Library:CreateWindow(cfg)
                     PlaceholderText = o.Placeholder or "Search players...", PlaceholderColor3 = Theme.TextDisabled,
                     Parent = searchBar,
                 })
+                -- Same breathing line glow the tab search bar wears up top; it pauses
+                -- while the field is focused so the caret isn't competing with it.
+                task.spawn(function()
+                    local clock = 0
+                    while searchBar.Parent do
+                        clock += task.wait(0.03)
+                        if not input:IsFocused() then
+                            local wave = (math.sin(clock * 2.4) + 1) * 0.5
+                            barStroke.Transparency = 0.55 + (1 - wave) * 0.4
+                            barStroke.Thickness = 1 + wave * 1.5
+                        end
+                    end
+                end)
 
                 -- ---------- roster ----------
                 local listY = 30 + searchH + 10

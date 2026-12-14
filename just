@@ -844,6 +844,8 @@ function Library:CreateWindow(cfg)
     local uiScale = New("UIScale", { Scale = 1, Parent = main })
 
     local menuOpen, baseScale, menuAnimating = false, 1, false
+    -- When true the window and the menu button ignore drags (hold-to-lock).
+    local locked = false
     local userScale, dpiScale = 1, 1
     -- Dropdown lists are parented to the ScreenGui rather than the window, so
     -- they stay on screen unless we explicitly hide them when the menu closes.
@@ -1604,6 +1606,7 @@ function Library:CreateWindow(cfg)
     do
         local dragging, dragStart, startPos
         local function begin(input)
+            if locked then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging, dragStart, startPos = true, input.Position, main.Position
                 input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
@@ -1691,22 +1694,118 @@ function Library:CreateWindow(cfg)
     toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
     toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.Button }) end)
 
+    -- ==== Hold-to-lock ====================================================
+    -- Holding the menu button for HOLD_TIME seconds locks the window and the
+    -- button in place (both stop responding to drags) and a padlock draws over
+    -- the button. Hold it again for the same time to unlock. A quick tap still
+    -- opens/closes the menu as before.
+    local HOLD_TIME = 2
+
+    local lockOverlay = New("CanvasGroup", {
+        Name = "LockOverlay", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
+        GroupTransparency = 1, Visible = false, ZIndex = 10, Parent = toggleBtn,
+    })
+    local lockScale = New("UIScale", { Scale = 1, Parent = lockOverlay })
+    -- The shackle sits high; its lower half hides behind the body so only the
+    -- arch shows.
+    local lockShackle = New("Frame", {
+        Name = "Shackle", Size = UDim2.fromOffset(19, 23), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, -7), BackgroundTransparency = 1, ZIndex = 11, Parent = lockOverlay,
+    }, { Corner(100), New("UIStroke", { Color = Theme.Accent, Thickness = 3, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
+    local lockBody = New("Frame", {
+        Name = "Body", Size = UDim2.fromOffset(26, 20), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.66), BackgroundColor3 = Theme.Accent, ZIndex = 12, Parent = lockOverlay,
+    }, { Corner(6), New("UIStroke", { Color = Color3.fromRGB(0, 0, 0), Thickness = 1, Transparency = 0.45, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
+    New("Frame", {
+        Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.68), BackgroundColor3 = Color3.fromRGB(15, 5, 8),
+        ZIndex = 13, Parent = lockBody,
+    }, { Corner(100) })
+
+    local charging = false
+
+    local function setLocked(on)
+        locked, charging = on, false
+        if on then
+            lockOverlay.Visible = true
+            lockOverlay.GroupTransparency = 1
+            lockScale.Scale = 1.4
+            lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)          -- shackle open
+            Tween(lockOverlay, .16, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
+            Tween(lockScale, .5, { Scale = 1 }, Enum.EasingStyle.Back)
+            Tween(lockShackle, .3, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Back) -- snaps shut
+            lockBody.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            Tween(lockBody, .4, { BackgroundColor3 = Theme.Accent })
+            pulse()
+        else
+            Tween(lockOverlay, .25, { GroupTransparency = 1 }, Enum.EasingStyle.Quad).Completed:Connect(function()
+                if not locked and not charging then lockOverlay.Visible = false end
+            end)
+        end
+    end
+
+    -- Build-up shown while the button is held, so the lock visibly "charges".
+    local function startCharge()
+        if charging then return end
+        charging = true
+        lockOverlay.Visible = true
+        if locked then
+            -- Held while locked: wind the shackle back open to signal unlock.
+            Tween(lockShackle, HOLD_TIME, { Position = UDim2.new(0.5, 0, 0.5, -9) }, Enum.EasingStyle.Quad)
+            return
+        end
+        lockOverlay.GroupTransparency = 1
+        lockScale.Scale = 0.45
+        lockShackle.Position = UDim2.new(0.5, 0, 0.5, -9)
+        Tween(lockOverlay, HOLD_TIME, { GroupTransparency = 0.35 }, Enum.EasingStyle.Quad)
+        Tween(lockScale, HOLD_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad)
+    end
+    local function cancelCharge()
+        if not charging then return end
+        charging = false
+        if locked then
+            -- Released early while locked: snap the lock shut again.
+            Tween(lockShackle, .2, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Quad)
+            return
+        end
+        Tween(lockOverlay, .18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad).Completed:Connect(function()
+            if not charging and not locked then lockOverlay.Visible = false end
+        end)
+    end
+
     do
-        local dragging, moved, dragStart, startPos
+        local dragging, moved, dragStart, startPos = false, false, nil, nil
+        local pressId, holdFired = 0, false
+
         toggleBtn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
-            end
-        end)
-        UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local d = input.Position - dragStart
-                if d.Magnitude > 4 then moved = true end
-                if moved then
-                    toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
+            holdFired = false
+            pressId += 1
+            local id = pressId
+            startCharge()
+            task.delay(HOLD_TIME, function()
+                if dragging and pressId == id and not moved then
+                    holdFired = true
+                    setLocked(not locked)
                 end
+            end)
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if not dragging then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local d = input.Position - dragStart
+            if not moved and d.Magnitude > 4 and not locked then
+                moved = true          -- a real drag cancels the lock charge
+                cancelCharge()
+            end
+            if moved and not locked then
+                toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
             end
         end)
+
         -- Release is detected from a SINGLE InputEnded connection (the same way
         -- every slider / colour picker in this library does it). The old code
         -- connected input.Changed on every press instead; because the
@@ -1715,10 +1814,12 @@ function Library:CreateWindow(cfg)
         -- instantly closed again (or vice versa) — i.e. tapping did nothing.
         UserInputService.InputEnded:Connect(function(input)
             if not dragging then return end
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = false
-                if not moved then setMenu(not menuOpen) end
-            end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragging = false
+            pressId += 1
+            if holdFired then holdFired = false; return end   -- hold already toggled the lock
+            cancelCharge()
+            if not moved then setMenu(not menuOpen) end
         end)
     end
 

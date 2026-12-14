@@ -3445,6 +3445,18 @@ function Library:CreateWindow(cfg)
                         b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
                         return b
                     end
+                    -- Row actions fire on the initial press (mouse or touch) rather
+                    -- than MouseButton1Click: inside the scrolling roster a tap that
+                    -- drifts a single pixel is consumed as a scroll and the click
+                    -- never lands, so the eye/arrow/star buttons looked dead.
+                    local function bind(btn, fn)
+                        btn.InputBegan:Connect(function(input)
+                            local t = input.UserInputType
+                            if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+                                fn()
+                            end
+                        end)
+                    end
                     local starBtn = mkBtn(padR + hpW + gapB, function(b)
                         drawStar(b, pinnedNow and Theme.Accent or Theme.TextDisabled)
                     end)
@@ -3452,15 +3464,15 @@ function Library:CreateWindow(cfg)
                     local tpBtn  = mkBtn(padR + hpW + gapB + (btnS + gapB), drawArrow)
                     local eyeBtn = mkBtn(padR + hpW + gapB + (btnS + gapB) * 2, drawEye)
 
-                    eyeBtn.MouseButton1Click:Connect(function()
+                    bind(eyeBtn, function()
                         pulse(eyeBtn)
                         if o.OnSpectate then task.spawn(o.OnSpectate, entry) end
                     end)
-                    tpBtn.MouseButton1Click:Connect(function()
+                    bind(tpBtn, function()
                         pulse(tpBtn)
                         if o.OnTeleport then task.spawn(o.OnTeleport, entry) end
                     end)
-                    starBtn.MouseButton1Click:Connect(function()
+                    bind(starBtn, function()
                         pulse(starBtn)
                         if o.IsPinned then
                             if o.OnFavourite then pcall(o.OnFavourite, entry, not isPinned(entry)) end
@@ -3526,7 +3538,10 @@ function Library:CreateWindow(cfg)
                     applyFilter()
                 end)
                 Players.PlayerAdded:Connect(function() task.defer(Rebuild) end)
-                Players.PlayerRemoving:Connect(function(p) rows[p.UserId] = nil; task.defer(Rebuild) end)
+                -- Rebuild destroys every row and re-reads the roster, so the leaving
+                -- player's row must NOT be dropped from `rows` first. Doing that
+                -- orphaned the frame inside the list, so a rejoin showed them twice.
+                Players.PlayerRemoving:Connect(function() task.defer(Rebuild) end)
 
                 -- Live stat refresh (studs / health) without rebuilding rows.
                 task.spawn(function()

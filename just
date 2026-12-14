@@ -3807,10 +3807,10 @@ local function buildESP(Window, Tab, IconSet)
     local ADMIN_SPEED_LIMIT = 22.4
     local ADMIN_ROW_H   = 14                           -- box height (px at full size)
     local ADMIN_GAP     = 3                            -- space between the boxes
-    local ADMIN_WIDTH   = 112                          -- box width (px at full size)
+    local ADMIN_WIDTH   = 100                          -- box width (px at full size)
     local ADMIN_PAD_L   = 0.07                         -- left inset (fraction of box width)
     local ADMIN_TEXT    = 11                           -- text size (px at full size)
-    local ADMIN_BOX_TR  = 0.55                         -- "slightly transparent" black
+    local ADMIN_BOX_TR  = 0.45                         -- "slightly transparent" black
     local ADMIN_MAX_DIST = 70                          -- only shown within this range (studs)
     local ADMIN_REF_DIST = 25                          -- full size within this range
     local ADMIN_MIN_F    = 0.5                         -- smallest size scale (far away)

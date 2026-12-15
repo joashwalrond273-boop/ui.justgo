@@ -928,7 +928,7 @@ function Library:CreateWindow(cfg)
     })
     local toastOrder = 0
     function Window:Notify(text, titleTxt)
-        toastOrder += 1
+        toastOrder = toastOrder + (1)
         local wrap = New("Frame", {
             Size = UDim2.fromOffset(196, 38), BackgroundTransparency = 1,
             LayoutOrder = toastOrder, ZIndex = 50, Parent = toastHolder,
@@ -1100,7 +1100,7 @@ function Library:CreateWindow(cfg)
             task.spawn(function()
                 local t = 0
                 while menuBg.Parent do
-                    t += task.wait(0.04)
+                    t = t + (task.wait(0.04))
                     local w = (math.sin(t * 0.85) + 1) * 0.5
                     menuCorner.CornerRadius = UDim.new(0, 24 + w * 14)
                 end
@@ -1186,7 +1186,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while tabBubble.Parent do
-            clock += task.wait(0.03)
+            clock = clock + (task.wait(0.03))
             local wave = (math.sin(clock * 2.2) + 1) * 0.5
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
@@ -1200,7 +1200,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            clock += task.wait(0.03)
+            clock = clock + (task.wait(0.03))
             if main.Visible then
                 local wave = (math.sin(clock * 2.2) + 1) * 0.5
                 for _, s in ipairs(boxPulses) do
@@ -1255,7 +1255,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            clock += task.wait(0.03)
+            clock = clock + (task.wait(0.03))
             local rot = (clock * 120) % 360
             for _, g in ipairs(themeGlows) do g.Rotation = rot end
         end
@@ -1295,7 +1295,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while searchFrame.Parent do
-            clock += task.wait(0.03)
+            clock = clock + (task.wait(0.03))
             if not searchInput:IsFocused() then
                 local wave = (math.sin(clock * 2.4) + 1) * 0.5
                 searchStroke.Transparency = 0.55 + (1 - wave) * 0.4
@@ -1351,7 +1351,7 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, { tabLayout, tabPad })
     local order = 0
-    local function nextOrder() order += 1 return order end
+    local function nextOrder() order = order + (1) return order end
 
     -- Hidden holder for tabs that are off-screen. Re-parenting (instead of just
     -- hiding) keeps them entirely out of the rail layout flow.
@@ -1377,8 +1377,8 @@ function Library:CreateWindow(cfg)
         local total, n = 0, 0
         for _, it in ipairs(railItems) do
             if it.obj.Parent == tabList then
-                total += top and it.obj.Size.X.Offset or it.obj.Size.Y.Offset
-                n += 1
+                total = total + (top and it.obj.Size.X.Offset or it.obj.Size.Y.Offset)
+                n = n + (1)
             end
         end
         if n == 0 then
@@ -1435,7 +1435,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while tabList.Parent do
-            clock += task.wait(0.03)
+            clock = clock + (task.wait(0.03))
             local wave = (math.sin(clock * 2.6) + 1) * 0.5
             for _, t in ipairs(Window.Tabs) do
                 if t.Ring then
@@ -1825,7 +1825,7 @@ function Library:CreateWindow(cfg)
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
             dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
             holdFired = false
-            pressId += 1
+            pressId = pressId + (1)
             local id = pressId
             -- Nothing draws for the first second; the padlock animation only starts
             -- once the hold has lasted LOCK_SHOW_DELAY, then runs until the lock.
@@ -1863,7 +1863,7 @@ function Library:CreateWindow(cfg)
             if not dragging then return end
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
             dragging = false
-            pressId += 1
+            pressId = pressId + (1)
             if holdFired then holdFired = false; return end   -- hold already toggled the lock
             cancelCharge()
             if not moved then setMenu(not menuOpen) end
@@ -2170,7 +2170,7 @@ function Library:CreateWindow(cfg)
                 task.spawn(function()
                     local clock, speed = 0, opts.Speed or 3.2
                     while screen.Parent do
-                        clock += task.wait(0.03)
+                        clock = clock + (task.wait(0.03))
                         local accent = Theme.Accent
                         local headX = (clock / speed) % 1
                         for _, s in ipairs(segs) do
@@ -2225,7 +2225,7 @@ function Library:CreateWindow(cfg)
                 })
                 local n = 0
                 local function row(h, text)
-                    n += 1
+                    n = n + (1)
                     local f = New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
                     if text and text ~= "" then
                         table.insert(Window.Searchables, { obj = f, text = string.lower(text), page = page })
@@ -2487,7 +2487,7 @@ function Library:CreateWindow(cfg)
                     local function selText()
                         if not multi then return tostring(sel or "") end
                         local n = 0
-                        for _ in pairs(sel) do n += 1 end
+                        for _ in pairs(sel) do n = n + (1) end
                         if n == 0 then return "None" end
                         if n == 1 then for k in pairs(sel) do return tostring(k) end end
                         return n .. " selected"
@@ -2730,7 +2730,7 @@ function Library:CreateWindow(cfg)
                     })
                     local sweep = 0
                     local function playShine()
-                        sweep += 1
+                        sweep = sweep + (1)
                         local my = sweep
                         shine.Position = UDim2.new(-0.5, 0, 0, 0)
                         Tween(shine, .55, { Position = UDim2.new(1.1, 0, 0, 0) }, Enum.EasingStyle.Quart)
@@ -3121,7 +3121,7 @@ function Library:CreateWindow(cfg)
                         while rotor.Parent do
                             local dt = task.wait(0.03)
                             local playing = o.IsPlaying and o.IsPlaying() or false
-                            t += dt
+                            t = t + (dt)
                             angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
                             rotor.Rotation = angle
                             for i, bar in ipairs(bars) do
@@ -3172,7 +3172,7 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
                 })
-                fullH += H + 8
+                fullH = fullH + (H + 8)
                 Sub.Left.Position  = UDim2.fromOffset(0, fullH)
                 Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
                 local ch = math.max(0, 377 - fullH)
@@ -3296,7 +3296,7 @@ function Library:CreateWindow(cfg)
                     while avBubble.Parent do
                         avRing.Rotation = rot
                         rot = (rot + 2.6) % 360
-                        clock += task.wait(0.03)
+                        clock = clock + (task.wait(0.03))
                         -- Gentle breathing so the ring feels alive.
                         local wave = (math.sin(clock * 2.4) + 1) * 0.5
                         avStroke.Transparency = 0.15 + wave * 0.25
@@ -3405,7 +3405,7 @@ function Library:CreateWindow(cfg)
 
                 local function refresh()
                     local n = 0
-                    for _ in ipairs(Players:GetPlayers()) do n += 1 end
+                    for _ in ipairs(Players:GetPlayers()) do n = n + (1) end
                     pcValue.Text = tostring(n)
                 end
                 refresh()
@@ -3433,7 +3433,7 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
                 })
-                fullH += H + 8
+                fullH = fullH + (H + 8)
                 Sub.Left.Position  = UDim2.fromOffset(0, fullH)
                 Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
                 local ch = math.max(0, 377 - fullH)
@@ -3485,7 +3485,7 @@ function Library:CreateWindow(cfg)
                 task.spawn(function()
                     local clock = 0
                     while searchBar.Parent do
-                        clock += task.wait(0.03)
+                        clock = clock + (task.wait(0.03))
                         if not input:IsFocused() then
                             local wave = (math.sin(clock * 2.4) + 1) * 0.5
                             barStroke.Transparency = 0.55 + (1 - wave) * 0.4
@@ -4009,7 +4009,7 @@ function Library:CreateWindow(cfg)
                     for _, r in pairs(rows) do
                         local v = matches(r.entry)
                         r.frame.Visible = v
-                        if v then shown += 1 end
+                        if v then shown = shown + (1) end
                     end
                     countLabel.Text = shown .. " ONLINE"
                 end
@@ -4027,7 +4027,7 @@ function Library:CreateWindow(cfg)
                     ordered = players
                     local order = 0
                     for _, entry in ipairs(players) do
-                        order += 1
+                        order = order + (1)
                         local r = buildRow(entry)
                         r.frame.LayoutOrder = order
                         rows[entry.UserId or entry.Name] = r
@@ -4206,7 +4206,7 @@ function Library:CreateWindow(cfg)
         task.spawn(function()
             local t = 0
             while splash.Parent do
-                t += task.wait(0.03)
+                t = t + (task.wait(0.03))
                 for i, L in ipairs(letters) do
                     L.grad.Offset = Vector2.new(((t * 0.7 + i * 0.16) % 1.6) - 0.3, 0)
                 end
@@ -4257,7 +4257,7 @@ local function buildESP(Window, Tab, IconSet)
     -- ---------- one Heartbeat loop shared by every ESP sub-feature ----------
     local ESP_subs, ESP_loop, ESP_sid = {}, nil, 0
     local function LoopConnect(fn)
-        ESP_sid += 1
+        ESP_sid = ESP_sid + (1)
         local id = ESP_sid
         ESP_subs[id] = fn
         if not ESP_loop then
@@ -5061,7 +5061,7 @@ local function buildESP(Window, Tab, IconSet)
 
         local lI, cI = 0, 0
         local function addLine(x1, y1, x2, y2)
-            lI += 1
+            lI = lI + (1)
             local l = getCrossLine(lI)
             if l then
                 l.From = Vector2.new(x1, y1)
@@ -5072,7 +5072,7 @@ local function buildESP(Window, Tab, IconSet)
             end
         end
         local function addCircle(radius, filled)
-            cI += 1
+            cI = cI + (1)
             local c = getCrossCircle(cI)
             if c then
                 c.Position = Vector2.new(cx, cy)
@@ -6054,11 +6054,6 @@ local function buildESP(Window, Tab, IconSet)
         end
     end
 
-    -- The Player/Environment/Performance subtabs and their effect helpers live
-    -- in their own function: buildESP already declares close to Luau's hard cap
-    -- of 200 locals per function, so keeping this tail separate stops the whole
-    -- library from failing to compile ("too many local variables").
-    local function buildPlayerAndPerfTabs()
     -- ---------- Remove Particles ----------
     local PARTICLE_CLASSES = {
         ParticleEmitter = true, Fire = true, Smoke = true, Sparkles = true, Trail = true, Beam = true,
@@ -6137,7 +6132,7 @@ local function buildESP(Window, Tab, IconSet)
             if not entry or now - entry.t > 1 then
                 RemoteSpamWindow[self] = { t = now, n = 1 }
             else
-                entry.n += 1
+                entry.n = n + (1)
                 if entry.n > RemoteSpamLimit then return nil end
             end
         end
@@ -6410,8 +6405,6 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setGCHint(v) end end })
     nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false,
         Callback = function(v) if ready then setKillHeavy() end end })
-    end
-    buildPlayerAndPerfTabs()
 
     -- ---------- deferred setup ----------
     refreshPlayerList()

@@ -1108,7 +1108,7 @@ function Library:CreateWindow(cfg)
         end
     end
 
-    local currentTheme = "Crimson"
+    local currentTheme = "Violet"
 
     -- Swap the whole palette live (rebuilds colours on every existing element)
     local function recolorInstance(inst, map)
@@ -1890,10 +1890,8 @@ function Library:CreateWindow(cfg)
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
             })
-            Label({ Text = "▲", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), Parent = arrowGlyph })
-            Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
+            Label({ Text = "↕", TextSize = 16, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
+                TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.fromOffset(16, 16), Parent = arrowGlyph })
             table.insert(railItems, { obj = arrowBtn, h = 26 })
             arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
             arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
@@ -1914,10 +1912,10 @@ function Library:CreateWindow(cfg)
         end
 
         local btn = New("TextButton", {
-            Size = UDim2.fromOffset(48, 48), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(54, 54), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
-        table.insert(railItems, { obj = btn, h = 48 })
+        table.insert(railItems, { obj = btn, h = 54 })
         layoutRail()
         -- Glass fill that fades in once the tab becomes the active one.
         local btnFill = New("Frame", {
@@ -1937,7 +1935,7 @@ function Library:CreateWindow(cfg)
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
+        local iconLbl = Icon(icon or "", 26, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
         -- Shockwave ring that bursts out of a tab when it is picked.
         local function tabRipple()
             local w = New("Frame", {
@@ -2209,7 +2207,7 @@ function Library:CreateWindow(cfg)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
@@ -3167,7 +3165,15 @@ function Library:CreateWindow(cfg)
             -- and a live player-count bubble pinned to the right edge.
             function Sub:AddHeader(o)
                 o = o or {}
-                local H = o.Height or 96
+                local pad = 10
+                -- heroH is the avatar/identity row; when the live read-outs are
+                -- merged in (ShowStats) the box grows a strip along the bottom to
+                -- hold them, without enlarging the avatar.
+                local heroH = o.Height or 96
+                local avSize = heroH - pad * 2
+                local showStats = o.ShowStats and true or false
+                local stripH = showStats and 46 or 0
+                local H = heroH + stripH
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
@@ -3185,14 +3191,11 @@ function Library:CreateWindow(cfg)
                 local headStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-
-                local pad = 10
-                local avSize = H - pad * 2
 
                 -- Huge profile picture bubble on the very left edge. It wears a
                 -- red ring whose bright highlight keeps spinning around the
@@ -3328,12 +3331,44 @@ function Library:CreateWindow(cfg)
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
                 local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
-                Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
+                -- A short accent tick marks the start of the identity block.
+                local nameBar = New("Frame", {
+                    Size = UDim2.fromOffset(3, 34), Position = UDim2.fromOffset(textX - 9, pad + 5),
+                    BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 4, Parent = box,
+                }, { Corner(100) })
+                themedGradient({ Rotation = 90, Parent = nameBar }, function()
+                    local a = Theme.Accent
+                    return ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.55)),
+                        ColorSequenceKeypoint.new(0.55, a),
+                        ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.35)),
+                    })
+                end)
+                local nameLbl = Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
                     TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
-                Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 14,
-                    TextColor3 = Theme.TextDisabled, Size = UDim2.new(0, textW, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd,
-                    Position = UDim2.fromOffset(textX, pad + 36), Parent = box })
+                -- Gradient sheen + thin outline so the name pops off the panel.
+                themedGradient({ Rotation = 0, Parent = nameLbl }, function()
+                    local a = Theme.Accent
+                    return ColorSequence.new({
+                        ColorSequenceKeypoint.new(0.00, Color3.new(1, 1, 1)),
+                        ColorSequenceKeypoint.new(0.45, a:Lerp(Color3.new(1, 1, 1), 0.45)),
+                        ColorSequenceKeypoint.new(1.00, a:Lerp(Color3.new(1, 1, 1), 0.12)),
+                    })
+                end)
+                New("UIStroke", { Color = Theme.Accent, Transparency = 0.55, Thickness = 1, Parent = nameLbl })
+                -- The @username rides in a little rounded chip under the name.
+                local userChip = New("Frame", {
+                    Position = UDim2.fromOffset(textX, pad + 38), AutomaticSize = Enum.AutomaticSize.X,
+                    Size = UDim2.fromOffset(0, 18), BackgroundColor3 = Theme.FrameInactive,
+                    BackgroundTransparency = 0.4, BorderSizePixel = 0, Parent = box,
+                }, {
+                    Corner(9),
+                    New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
+                })
+                Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 13,
+                    TextColor3 = Theme.TextDisabled, Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X,
+                    Parent = userChip })
                 local idBubble = New("Frame", {
                     Size = UDim2.fromOffset(132, 22), Position = UDim2.fromOffset(textX, pad + 58),
                     BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
@@ -3371,6 +3406,44 @@ function Library:CreateWindow(cfg)
                     table.insert(Sub._headers, { holder = holder, sizeLife = sizeLife })
                 end
 
+                -- ===== Live read-outs merged into the identity panel =====
+                -- A slim strip of three chips (FPS / ping / session) along the
+                -- bottom of the header, so the profile box and the live stats
+                -- share one panel. The returned handles let the host drive them.
+                local statHandles = nil
+                if showStats then
+                    local gap, chipH = 8, stripH - 8
+                    local chipW = (CONTENT_W - pad * 2 - gap * 2) / 3
+                    local stripY = pad + avSize + 8
+                    local specs = {
+                        { key = "FPS",     name = "FPS",     Default = "0",        Suffix = "" },
+                        { key = "Ping",    name = "PING",    Default = "0",        Suffix = " ms" },
+                        { key = "Session", name = "SESSION", Default = "00:00:00", Suffix = "" },
+                    }
+                    statHandles = {}
+                    for i, sp in ipairs(specs) do
+                        local chip = New("Frame", {
+                            Size = UDim2.fromOffset(chipW, chipH),
+                            Position = UDim2.fromOffset(pad + (i - 1) * (chipW + gap), stripY),
+                            BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.35,
+                            BorderSizePixel = 0, Parent = box,
+                        }, { Corner(11), Stroke() })
+                        themedGradient({ Rotation = 90, Parent = chip }, panelTint)
+                        Label({ Text = sp.name, Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
+                            Size = UDim2.new(0, chipW - 24, 1, 0), Position = UDim2.fromOffset(12, 0),
+                            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Parent = chip })
+                        local val = Label({ Text = sp.Default, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Accent,
+                            Size = UDim2.new(0, chipW - 24, 1, 0), Position = UDim2.new(1, -12, 0, 0),
+                            AnchorPoint = Vector2.new(1, 0), TextXAlignment = Enum.TextXAlignment.Right,
+                            TextYAlignment = Enum.TextYAlignment.Center, Parent = chip })
+                        local obj = {}
+                        function obj:Set(v) val.Text = tostring(v) .. sp.Suffix end
+                        function obj:Get() return val.Text end
+                        obj.Label = val
+                        statHandles[sp.key] = obj
+                    end
+                end
+
                 local function refresh()
                     local n = 0
                     for _ in ipairs(Players:GetPlayers()) do n += 1 end
@@ -3379,7 +3452,7 @@ function Library:CreateWindow(cfg)
                 refresh()
                 Players.PlayerAdded:Connect(refresh)
                 Players.PlayerRemoving:Connect(refresh)
-                return { Frame = box, Avatar = avImg, SetPlayerCount = refresh }
+                return { Frame = box, Avatar = avImg, SetPlayerCount = refresh, Stats = statHandles }
             end
 
             -- Full-width "Player Search" board. A search field sits at the top and
@@ -3412,7 +3485,7 @@ function Library:CreateWindow(cfg)
                 local boardStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)
@@ -4121,7 +4194,7 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromOffset(720, 200), BackgroundTransparency = 1, GroupTransparency = 1,
             ZIndex = 200, Parent = gui,
         })
-        local splashScale = New("UIScale", { Scale = 0.6, Parent = splash })
+        local splashScale = New("UIScale", { Scale = 0.85, Parent = splash })
         local row = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = splash,
         }, {
@@ -4132,7 +4205,9 @@ function Library:CreateWindow(cfg)
             }),
         })
 
-        -- Build each letter as its own wrapper (so it can animate independently)
+        -- Each letter is its own wrapper so it can fly in, spin and scale on its
+        -- own. Letters alternate above / below the line and snap upright with a
+        -- springy Back ease, so the wordmark assembles as a bouncing wave.
         local letters = {}
         local word = "URIEL"
         for i = 1, #word do
@@ -4143,47 +4218,56 @@ function Library:CreateWindow(cfg)
             local ch = Label({
                 Text = string.sub(word, i, i), Font = splashFont, TextSize = 120, TextColor3 = Theme.Accent,
                 TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-                Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 60), TextTransparency = 1,
-                ZIndex = 201, Parent = wrap,
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromScale(1, 1), TextTransparency = 1, ZIndex = 201, Parent = wrap,
             })
             New("UIStroke", { Color = Theme.Accent, Transparency = 0.2, Thickness = 2, Parent = ch })
-            New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
-            local chScale = New("UIScale", { Scale = 0.5, Parent = wrap })
-            table.insert(letters, { ch = ch, scale = chScale })
+            local chGrad = New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
+            local chScale = New("UIScale", { Scale = 0.25, Parent = wrap })
+            -- Seed the fly-in pose: odd letters dive from above, even from below.
+            local dir = (i % 2 == 0) and 1 or -1
+            ch.Position = UDim2.new(0.5, dir * 30, 0.5, dir * 150)
+            ch.Rotation = -dir * 85
+            table.insert(letters, { ch = ch, scale = chScale, grad = chGrad, dir = dir })
         end
 
-        -- Staggered pop-in (rise + fade + elastic scale)
+        -- Curtain opens as the letters dive into place.
         Tween(splash, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(splashScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back)
+        Tween(splashScale, 0.8, { Scale = 1 }, Enum.EasingStyle.Quint)
         for i, L in ipairs(letters) do
-            task.delay((i - 1) * 0.075, function()
-                Tween(L.ch, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
-                Tween(L.scale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+            task.delay((i - 1) * 0.08, function()
+                Tween(L.ch, 0.65, { TextTransparency = 0, Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 },
+                    Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+                Tween(L.scale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
             end)
         end
 
-        -- Flowing shimmer across the letters while the loader is up
+        -- A bright band travels left-to-right through the wordmark, each letter
+        -- slightly out of phase so the highlight ripples across the row.
         task.spawn(function()
             local t = 0
             while splash.Parent do
                 t += task.wait(0.03)
-                for _, L in ipairs(letters) do
-                    local g = L.ch:FindFirstChildOfClass("UIGradient")
-                    if g then g.Rotation = (t * 100) % 360 end
+                for i, L in ipairs(letters) do
+                    L.grad.Offset = Vector2.new(((t * 0.7 + i * 0.16) % 1.6) - 0.3, 0)
                 end
             end
         end)
 
-        -- Hold ~2s, then letters fly out and the splash fades
+        -- Hold briefly, then the wordmark implodes: letters spin down and shrink
+        -- toward the centre while the whole group fades out.
         task.delay(2, function()
             for i, L in ipairs(letters) do
-                task.delay((#letters - i) * 0.05, function()
-                    Tween(L.ch, 0.3, { TextTransparency = 1, Position = UDim2.fromOffset(0, -50) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                task.delay((i - 1) * 0.05, function()
+                    Tween(L.ch, 0.45, { TextTransparency = 1, Rotation = L.dir * 200,
+                        Position = UDim2.new(0.5, -L.dir * 20, 0.5, -L.dir * 60) },
+                        Enum.EasingStyle.Back, Enum.EasingDirection.In)
+                    Tween(L.scale, 0.45, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
                 end)
             end
-            Tween(splash, 0.5, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(splashScale, 0.5, { Scale = 1.25 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            task.wait(0.6)
+            Tween(splash, 0.55, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(splashScale, 0.55, { Scale = 1.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(0.7)
             splash:Destroy()
         end)
     end

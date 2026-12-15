@@ -831,10 +831,9 @@ function Library:CreateWindow(cfg)
     -- gap separates the two sheets so they read as two detached pieces instead
     -- of one slab. RAIL_* bounds the rail sheet, PANEL_* the content sheet, and
     -- CONTENT_X/CONTENT_W the inner strip that headers and columns live in.
-    -- RAIL_Y is the gap above (and, being centred, below) the rail sheet, so the
-    -- side bar is inset from the top and bottom edges instead of running the full
-    -- height of the window.
-    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 62, HEIGHT - 80, 40
+    -- The rail starts level with the content sheet (y = 72) so its top edge lines
+    -- up under the header bubble instead of riding high beside it.
+    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 62, HEIGHT - 72, 72
     local PANEL_X, PANEL_W, PANEL_H = 90, WIDTH - 102, HEIGHT
     local CONTENT_X = PANEL_X + 14
     local CONTENT_W = PANEL_W - 28
@@ -1223,8 +1222,16 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- The header row (title / tab name / search) is detached from the content
-    -- panel by a gap, so no divider line is needed to separate them.
+    -- The header row (title / tab name / config / search / move handle) gets its
+    -- own sheet of glass, so it reads as a bubble of its own above the content
+    -- panel (the rail has its own bubble too). ZIndex 0 keeps it behind every
+    -- control that sits on top of it, even after the rail flips to the top.
+    local headerBubble = New("Frame", {
+        Size = UDim2.fromOffset(PANEL_W, 54), Position = UDim2.fromOffset(PANEL_X, 6),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, ZIndex = 0, Parent = main,
+    }, { Corner(28), Stroke(Theme.Border, 0.85) })
+    makeGlow(headerBubble:FindFirstChildOfClass("UIStroke"))
+    glassSheen(headerBubble, 28, 100)
 
     local title = cfg.Title or "URIEL"
 
@@ -1593,6 +1600,7 @@ function Library:CreateWindow(cfg)
     -- Target geometry for each rail orientation.
     local TOPMODE = {
         rail     = { Size = UDim2.fromOffset(360, 42), Position = UDim2.fromOffset(282, 12) },
+        header   = { Size = UDim2.fromOffset(WIDTH - 12, 54), Position = UDim2.fromOffset(6, 6) },
         title    = { Size = UDim2.fromOffset(150, 50), Position = UDim2.fromOffset(8, 8) }, titleText = 30,
         tabTitle = { Size = UDim2.fromOffset(110, 42), Position = UDim2.fromOffset(164, 12) }, tabTitleText = 15,
         search   = { Size = UDim2.fromOffset(146, 42), Position = UDim2.fromOffset(650, 12) },
@@ -1604,6 +1612,7 @@ function Library:CreateWindow(cfg)
     }
     local SIDEMODE = {
         rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y) },
+        header   = { Size = UDim2.fromOffset(PANEL_W, 54), Position = UDim2.fromOffset(PANEL_X, 6) },
         title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12) }, titleText = 25,
         tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12) }, tabTitleText = 22,
         search   = { Size = UDim2.fromOffset(220, 42), Position = UDim2.fromOffset(WIDTH - 288, 12) },
@@ -1649,6 +1658,7 @@ function Library:CreateWindow(cfg)
         railMode = mode
         tabLayout.FillDirection = (mode == "top") and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         Tween(menuBg, .45, { Size = o.panel.Size, Position = o.panel.Position }, Enum.EasingStyle.Quint)
+        Tween(headerBubble, .45, { Size = o.header.Size, Position = o.header.Position }, Enum.EasingStyle.Quint)
         Tween(tabBubble, .45, { Size = o.rail.Size, Position = o.rail.Position }, Enum.EasingStyle.Quint)
         Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
         Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
@@ -2392,23 +2402,41 @@ function Library:CreateWindow(cfg)
                         }, { Corner(8) })
                         buildColorPicker(prev, o.Color, o.ColorFlag, o.ColorCallback, o.ColorAlpha)
                     end
-                    local stroke = Stroke()
+                    -- Toggle styled to match the sliders: an accent track with a
+                    -- soft glowing edge and a glass-bead knob that carries the same
+                    -- sheen and crown glyph the slider grip uses.
+                    local stroke = Stroke(Theme.Border, 0.88)
                     local sw = New("TextButton", {
-                        Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -38, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
+                        Size = UDim2.fromOffset(40, 20), Position = UDim2.new(1, -40, 0, 0),
+                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "",
+                        ClipsDescendants = true, Parent = r,
                     }, { Corner(10), stroke })
+                    -- Thin bright lid across the top of the track (slider-style sheen).
+                    New("Frame", {
+                        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 0, 0),
+                        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55,
+                        BorderSizePixel = 0, Parent = sw,
+                    })
+                    local knobStroke = Stroke(Theme.Accent, 0.8); knobStroke.Thickness = 2
                     local knob = New("Frame", {
                         Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.new(0, 10, 0.5, 0), BackgroundColor3 = Theme.FrameActive, Parent = sw,
-                    }, { Corner(8) })
+                        Position = UDim2.new(0, 11, 0.5, 0), BackgroundColor3 = Theme.FrameActive, Parent = sw,
+                    }, { Corner(8), knobStroke })
+                    -- Glass bead: a sheen across the knob so it catches the light.
+                    New("UIGradient", {
+                        Rotation = 120,
+                        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.8) }),
+                        Parent = knob,
+                    })
                     local knobIcon = Icon(Icons.crown, 10, Theme.TextDisabled, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = knob })
                     local obj = {}
                     function obj:Set(v)
                         state = v
                         Tween(sw, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
-                        Tween(knob, .3, { Position = UDim2.new(0, v and 28 or 10, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.FrameActive }, Enum.EasingStyle.Back)
+                        Tween(knob, .3, { Position = UDim2.new(0, v and 29 or 11, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.FrameActive }, Enum.EasingStyle.Back)
                         Tween(knobIcon, .3, { ImageColor3 = v and Theme.Accent or Theme.TextDisabled }, Enum.EasingStyle.Quint)
-                        Tween(stroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
+                        Tween(knobStroke, .3, { Transparency = v and 0.35 or 0.8 }, Enum.EasingStyle.Quint)
+                        Tween(stroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or 0.88, Thickness = v and 2.5 or 1 }, Enum.EasingStyle.Quint)
                         lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
                         flag(o.Flag, v)
                         if o.Callback then task.spawn(o.Callback, v) end
@@ -2421,9 +2449,10 @@ function Library:CreateWindow(cfg)
                     end)
                     if state then
                         sw.BackgroundColor3 = Theme.Accent
-                        knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+                        knob.Position = UDim2.new(0, 29, 0.5, 0); knob.BackgroundColor3 = Theme.Text
                         knobIcon.ImageColor3 = Theme.Accent
-                        stroke.Color = Theme.Accent; stroke.Transparency = 0.5
+                        knobStroke.Transparency = 0.35
+                        stroke.Color = Theme.Accent; stroke.Transparency = 0.5; stroke.Thickness = 2.5
                     end
                     flag(o.Flag, state)
                     reg(o.Flag, obj)
@@ -3234,7 +3263,8 @@ function Library:CreateWindow(cfg)
                 table.insert(boxPulses, headStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
 
-                local pad = 10
+                -- Tight padding so the profile bubble can grow nearly full-height.
+                local pad = 4
                 local avSize = H - pad * 2
 
                 -- Huge profile picture bubble on the very left edge. It wears a

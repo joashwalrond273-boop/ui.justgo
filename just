@@ -6054,6 +6054,11 @@ local function buildESP(Window, Tab, IconSet)
         end
     end
 
+    -- The Player/Environment/Performance subtabs and their effect helpers live
+    -- in their own function: buildESP already declares close to Luau's hard cap
+    -- of 200 locals per function, so keeping this tail separate stops the whole
+    -- library from failing to compile ("too many local variables").
+    local function buildPlayerAndPerfTabs()
     -- ---------- Remove Particles ----------
     local PARTICLE_CLASSES = {
         ParticleEmitter = true, Fire = true, Smoke = true, Sparkles = true, Trail = true, Beam = true,
@@ -6405,6 +6410,8 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setGCHint(v) end end })
     nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false,
         Callback = function(v) if ready then setKillHeavy() end end })
+    end
+    buildPlayerAndPerfTabs()
 
     -- ---------- deferred setup ----------
     refreshPlayerList()

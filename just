@@ -59,23 +59,23 @@ local RunService       = game:GetService("RunService")
 local LocalPlayer      = Players.LocalPlayer
 
 local Theme = {
-    Accent        = Color3.fromRGB(220, 20, 60),   -- crimson
-    Text          = Color3.fromRGB(255, 255, 255),
-    TextDisabled  = Color3.fromRGB(158, 122, 130),
-    Border        = Color3.fromRGB(255, 255, 255),  BorderTransparency = 0.97,
-    FrameInactive = Color3.fromRGB(24, 9, 13),
-    FrameActive   = Color3.fromRGB(48, 15, 23),
-    Button        = Color3.fromRGB(30, 11, 16),
-    ButtonHovered = Color3.fromRGB(50, 17, 24),
-    ButtonActive  = Color3.fromRGB(70, 23, 32),
-    GroupBoxBg    = Color3.fromRGB(20, 8, 11),
-    WindowBg      = Color3.fromRGB(10, 4, 6),
+    Accent        = Color3.fromRGB(138, 43, 226),   -- violet
+    Text          = Color3.fromRGB(245, 242, 255),
+    TextDisabled  = Color3.fromRGB(152, 138, 178),
+    Border        = Color3.fromRGB(205, 185, 245),  BorderTransparency = 0.97,
+    FrameInactive = Color3.fromRGB(24, 16, 36),
+    FrameActive   = Color3.fromRGB(44, 28, 66),
+    Button        = Color3.fromRGB(30, 20, 46),
+    ButtonHovered = Color3.fromRGB(48, 32, 70),
+    ButtonActive  = Color3.fromRGB(66, 44, 94),
+    GroupBoxBg    = Color3.fromRGB(18, 12, 28),
+    WindowBg      = Color3.fromRGB(10, 6, 16),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
     TextSize      = 19,
 }
 
--- Selectable themes. "Crimson" is the default look the menu ships with.
+-- Selectable themes. "Violet" is the default look the menu ships with.
 local THEME_COLOR_KEYS = {
     "Accent", "Text", "TextDisabled", "Border", "FrameInactive", "FrameActive",
     "Button", "ButtonHovered", "ButtonActive", "GroupBoxBg", "WindowBg",
@@ -1883,22 +1883,24 @@ function Library:CreateWindow(cfg)
         if Tab.Group == 0 and not arrowBtn then
             arrowBtn = New("TextButton", {
                 Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
-                BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
+                BackgroundTransparency = 0.55, AutoButtonColor = false, Text = "",
                 LayoutOrder = nextOrder(), Parent = tabList,
             }, { Corner(10), Stroke() })
             arrowGlyph = New("Frame", {
                 Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
             })
-            Label({ Text = "↕", TextSize = 16, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.fromOffset(16, 16), Parent = arrowGlyph })
+            Label({ Text = "▲", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), Parent = arrowGlyph })
+            Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
+                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
             table.insert(railItems, { obj = arrowBtn, h = 26 })
-            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
-            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint) end)
             -- A click swaps the visible tab group (1 <-> 2).
             arrowBtn.InputBegan:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint)
             end)
             arrowBtn.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -1907,7 +1909,7 @@ function Library:CreateWindow(cfg)
                     Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint)
             end)
         end
 
@@ -3165,15 +3167,7 @@ function Library:CreateWindow(cfg)
             -- and a live player-count bubble pinned to the right edge.
             function Sub:AddHeader(o)
                 o = o or {}
-                local pad = 10
-                -- heroH is the avatar/identity row; when the live read-outs are
-                -- merged in (ShowStats) the box grows a strip along the bottom to
-                -- hold them, without enlarging the avatar.
-                local heroH = o.Height or 96
-                local avSize = heroH - pad * 2
-                local showStats = o.ShowStats and true or false
-                local stripH = showStats and 46 or 0
-                local H = heroH + stripH
+                local H = o.Height or 96
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
@@ -3196,6 +3190,9 @@ function Library:CreateWindow(cfg)
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
+
+                local pad = 10
+                local avSize = H - pad * 2
 
                 -- Huge profile picture bubble on the very left edge. It wears a
                 -- red ring whose bright highlight keeps spinning around the
@@ -3406,44 +3403,6 @@ function Library:CreateWindow(cfg)
                     table.insert(Sub._headers, { holder = holder, sizeLife = sizeLife })
                 end
 
-                -- ===== Live read-outs merged into the identity panel =====
-                -- A slim strip of three chips (FPS / ping / session) along the
-                -- bottom of the header, so the profile box and the live stats
-                -- share one panel. The returned handles let the host drive them.
-                local statHandles = nil
-                if showStats then
-                    local gap, chipH = 8, stripH - 8
-                    local chipW = (CONTENT_W - pad * 2 - gap * 2) / 3
-                    local stripY = pad + avSize + 8
-                    local specs = {
-                        { key = "FPS",     name = "FPS",     Default = "0",        Suffix = "" },
-                        { key = "Ping",    name = "PING",    Default = "0",        Suffix = " ms" },
-                        { key = "Session", name = "SESSION", Default = "00:00:00", Suffix = "" },
-                    }
-                    statHandles = {}
-                    for i, sp in ipairs(specs) do
-                        local chip = New("Frame", {
-                            Size = UDim2.fromOffset(chipW, chipH),
-                            Position = UDim2.fromOffset(pad + (i - 1) * (chipW + gap), stripY),
-                            BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.35,
-                            BorderSizePixel = 0, Parent = box,
-                        }, { Corner(11), Stroke() })
-                        themedGradient({ Rotation = 90, Parent = chip }, panelTint)
-                        Label({ Text = sp.name, Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
-                            Size = UDim2.new(0, chipW - 24, 1, 0), Position = UDim2.fromOffset(12, 0),
-                            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Parent = chip })
-                        local val = Label({ Text = sp.Default, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Accent,
-                            Size = UDim2.new(0, chipW - 24, 1, 0), Position = UDim2.new(1, -12, 0, 0),
-                            AnchorPoint = Vector2.new(1, 0), TextXAlignment = Enum.TextXAlignment.Right,
-                            TextYAlignment = Enum.TextYAlignment.Center, Parent = chip })
-                        local obj = {}
-                        function obj:Set(v) val.Text = tostring(v) .. sp.Suffix end
-                        function obj:Get() return val.Text end
-                        obj.Label = val
-                        statHandles[sp.key] = obj
-                    end
-                end
-
                 local function refresh()
                     local n = 0
                     for _ in ipairs(Players:GetPlayers()) do n += 1 end
@@ -3452,7 +3411,7 @@ function Library:CreateWindow(cfg)
                 refresh()
                 Players.PlayerAdded:Connect(refresh)
                 Players.PlayerRemoving:Connect(refresh)
-                return { Frame = box, Avatar = avImg, SetPlayerCount = refresh, Stats = statHandles }
+                return { Frame = box, Avatar = avImg, SetPlayerCount = refresh }
             end
 
             -- Full-width "Player Search" board. A search field sits at the top and

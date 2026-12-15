@@ -59,23 +59,23 @@ local RunService       = game:GetService("RunService")
 local LocalPlayer      = Players.LocalPlayer
 
 local Theme = {
-    Accent        = Color3.fromRGB(138, 43, 226),   -- violet
-    Text          = Color3.fromRGB(245, 242, 255),
-    TextDisabled  = Color3.fromRGB(152, 138, 178),
-    Border        = Color3.fromRGB(205, 185, 245),  BorderTransparency = 0.97,
-    FrameInactive = Color3.fromRGB(24, 16, 36),
-    FrameActive   = Color3.fromRGB(44, 28, 66),
-    Button        = Color3.fromRGB(30, 20, 46),
-    ButtonHovered = Color3.fromRGB(48, 32, 70),
-    ButtonActive  = Color3.fromRGB(66, 44, 94),
-    GroupBoxBg    = Color3.fromRGB(18, 12, 28),
-    WindowBg      = Color3.fromRGB(10, 6, 16),
+    Accent        = Color3.fromRGB(220, 20, 60),   -- crimson
+    Text          = Color3.fromRGB(255, 255, 255),
+    TextDisabled  = Color3.fromRGB(158, 122, 130),
+    Border        = Color3.fromRGB(255, 255, 255),  BorderTransparency = 0.97,
+    FrameInactive = Color3.fromRGB(24, 9, 13),
+    FrameActive   = Color3.fromRGB(48, 15, 23),
+    Button        = Color3.fromRGB(30, 11, 16),
+    ButtonHovered = Color3.fromRGB(50, 17, 24),
+    ButtonActive  = Color3.fromRGB(70, 23, 32),
+    GroupBoxBg    = Color3.fromRGB(20, 8, 11),
+    WindowBg      = Color3.fromRGB(10, 4, 6),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
     TextSize      = 19,
 }
 
--- Selectable themes. "Violet" is the default look the menu ships with.
+-- Selectable themes. "Crimson" is the default look the menu ships with.
 local THEME_COLOR_KEYS = {
     "Accent", "Text", "TextDisabled", "Border", "FrameInactive", "FrameActive",
     "Button", "ButtonHovered", "ButtonActive", "GroupBoxBg", "WindowBg",
@@ -827,17 +827,7 @@ function Library:CreateWindow(cfg)
     Window.Gui = gui
 
     local WIDTH, HEIGHT = 860, 500
-    -- The tab rail and the content each sit on their own sheet of glass. A real
-    -- gap separates the two sheets so they read as two detached pieces instead
-    -- of one slab. RAIL_* bounds the rail sheet, PANEL_* the content sheet, and
-    -- CONTENT_X/CONTENT_W the inner strip that headers and columns live in.
-    -- RAIL_Y is the gap above (and, being centred, below) the rail sheet, so the
-    -- side bar is inset from the top and bottom edges instead of running the full
-    -- height of the window.
-    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 62, HEIGHT - 56, 28
-    local PANEL_X, PANEL_W, PANEL_H = 84, WIDTH - 96, HEIGHT
-    local CONTENT_X = PANEL_X + 14
-    local CONTENT_W = PANEL_W - 28
+    local CONTENT_W = WIDTH - 94
     local COL_W = math.floor((CONTENT_W - 8) / 2)
 
     local main = New("CanvasGroup", {
@@ -928,7 +918,7 @@ function Library:CreateWindow(cfg)
     })
     local toastOrder = 0
     function Window:Notify(text, titleTxt)
-        toastOrder = toastOrder + (1)
+        toastOrder += 1
         local wrap = New("Frame", {
             Size = UDim2.fromOffset(196, 38), BackgroundTransparency = 1,
             LayoutOrder = toastOrder, ZIndex = 50, Parent = toastHolder,
@@ -1010,36 +1000,12 @@ function Library:CreateWindow(cfg)
         return clip, bg
     end
 
-    -- A soft diagonal reflection laid over a panel so it reads as a glossy sheet
-    -- of glass rather than a flat slab. Sized to match the panel's rounded shape.
-    local function glassSheen(holder, radius, rot)
-        local sheen = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
-            BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 0, Parent = holder,
-        }, { Corner(radius or CORNER) })
-        New("UIGradient", {
-            Rotation = rot or 120,
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0.0, 0),
-                NumberSequenceKeypoint.new(0.35, 0.7),
-                NumberSequenceKeypoint.new(0.6, 1),
-                NumberSequenceKeypoint.new(1.0, 1),
-            }),
-            Parent = sheen,
-        })
-        return sheen
-    end
-
-    -- The content sits on its own sheet of liquid glass (the rail has its own).
-    local menuBg = New("Frame", {
-        Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = main,
-    }, { Corner(CORNER) })
+    -- Entire menu drawn as one rounded panel (more curved corners)
+    local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.06, CORNER)
     local menuStroke = New("UIStroke", {
         Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
     })
-    glassSheen(menuBg, CORNER, 118)
     -- Edge lightning: a bright band that chases around a rounded border (themed live)
     local themeGlows = {}
     -- Every menu (group box) border joins in, so they can all share one pulse loop.
@@ -1100,7 +1066,7 @@ function Library:CreateWindow(cfg)
             task.spawn(function()
                 local t = 0
                 while menuBg.Parent do
-                    t = t + (task.wait(0.04))
+                    t += task.wait(0.04)
                     local w = (math.sin(t * 0.85) + 1) * 0.5
                     menuCorner.CornerRadius = UDim.new(0, 24 + w * 14)
                 end
@@ -1108,7 +1074,7 @@ function Library:CreateWindow(cfg)
         end
     end
 
-    local currentTheme = "Violet"
+    local currentTheme = "Crimson"
 
     -- Swap the whole palette live (rebuilds colours on every existing element)
     local function recolorInstance(inst, map)
@@ -1173,24 +1139,25 @@ function Library:CreateWindow(cfg)
     end
     Window.Themes = Themes
 
-    -- The rail is its own sheet of glass, detached from the content sheet.
+    -- Tabs sit in their own rounded bubble. The profile bubble that used to sit
+    -- above the rail has been removed, so the bubble now reaches the very top.
+    local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 24
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.30, Parent = main,
+        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, Parent = main,
     }, { Corner(28), tabBubbleStroke })
     makeGlow(tabBubbleStroke)
-    glassSheen(tabBubble, 28, 100)
 
     -- Pulsing glow around the tab bubble
     task.spawn(function()
         local clock = 0
         while tabBubble.Parent do
-            clock = clock + (task.wait(0.03))
+            clock += task.wait(0.03)
             local wave = (math.sin(clock * 2.2) + 1) * 0.5
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.30 - wave * 0.05
+            tabBubble.BackgroundTransparency = 0.16 - wave * 0.08
         end
     end)
 
@@ -1200,7 +1167,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            clock = clock + (task.wait(0.03))
+            clock += task.wait(0.03)
             if main.Visible then
                 local wave = (math.sin(clock * 2.2) + 1) * 0.5
                 for _, s in ipairs(boxPulses) do
@@ -1214,14 +1181,14 @@ function Library:CreateWindow(cfg)
     end)
 
     -- Faint divider under the header
-    New("Frame", { Size = UDim2.fromOffset(CONTENT_W, 1), Position = UDim2.fromOffset(CONTENT_X, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
+    New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
 
     local title = cfg.Title or "URIEL"
 
     -- Title inside a bubble (top-left); the profile picture now lives in the tab column
     local titleStroke = Stroke(Theme.Accent, 0.55)
     local bubble = New("Frame", {
-        Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12),
+        Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), titleStroke })
     local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 25, TextColor3 = Theme.Text,
@@ -1255,7 +1222,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            clock = clock + (task.wait(0.03))
+            clock += task.wait(0.03)
             local rot = (clock * 120) % 360
             for _, g in ipairs(themeGlows) do g.Rotation = rot end
         end
@@ -1264,7 +1231,7 @@ function Library:CreateWindow(cfg)
     -- Shows only the tab the user is currently on (in its own bubble)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {
-        Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12),
+        Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(196, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), tabTitleStroke })
     -- The bubble dissolves into the background as it reaches the search box.
@@ -1295,7 +1262,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while searchFrame.Parent do
-            clock = clock + (task.wait(0.03))
+            clock += task.wait(0.03)
             if not searchInput:IsFocused() then
                 local wave = (math.sin(clock * 2.4) + 1) * 0.5
                 searchStroke.Transparency = 0.55 + (1 - wave) * 0.4
@@ -1351,7 +1318,7 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, { tabLayout, tabPad })
     local order = 0
-    local function nextOrder() order = order + (1) return order end
+    local function nextOrder() order += 1 return order end
 
     -- Hidden holder for tabs that are off-screen. Re-parenting (instead of just
     -- hiding) keeps them entirely out of the rail layout flow.
@@ -1377,8 +1344,8 @@ function Library:CreateWindow(cfg)
         local total, n = 0, 0
         for _, it in ipairs(railItems) do
             if it.obj.Parent == tabList then
-                total = total + (top and it.obj.Size.X.Offset or it.obj.Size.Y.Offset)
-                n = n + (1)
+                total += top and it.obj.Size.X.Offset or it.obj.Size.Y.Offset
+                n += 1
             end
         end
         if n == 0 then
@@ -1435,7 +1402,7 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while tabList.Parent do
-            clock = clock + (task.wait(0.03))
+            clock += task.wait(0.03)
             local wave = (math.sin(clock * 2.6) + 1) * 0.5
             for _, t in ipairs(Window.Tabs) do
                 if t.Ring then
@@ -1531,10 +1498,10 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    local subHolder = New("Frame", { Size = UDim2.fromOffset(CONTENT_W, 26), Position = UDim2.fromOffset(CONTENT_X, 74), BackgroundTransparency = 1, Parent = main })
+    local subHolder = New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 26), Position = UDim2.fromOffset(80, 74), BackgroundTransparency = 1, Parent = main })
 
     local pageHolder = New("Frame", {
-        Size = UDim2.fromOffset(CONTENT_W, 377), Position = UDim2.fromOffset(CONTENT_X, 108),
+        Size = UDim2.fromOffset(WIDTH - 94, 377), Position = UDim2.fromOffset(80, 108),
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
     local fade = New("CanvasGroup", {
@@ -1568,18 +1535,16 @@ function Library:CreateWindow(cfg)
         search   = { Size = UDim2.fromOffset(146, 42), Position = UDim2.fromOffset(650, 12) },
         sub      = { Size = UDim2.fromOffset(WIDTH - 12, 26),  Position = UDim2.fromOffset(6, 74) },
         page     = { Size = UDim2.fromOffset(WIDTH - 12, 377), Position = UDim2.fromOffset(6, 108) },
-        panel    = { Size = UDim2.fromOffset(WIDTH - 12, HEIGHT), Position = UDim2.fromOffset(6, 0) },
         colW     = math.floor((WIDTH - 12 - 8) / 2),
         dragW    = 274,
     }
     local SIDEMODE = {
-        rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y) },
-        title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12) }, titleText = 25,
-        tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12) }, tabTitleText = 22,
+        rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 12) },
+        title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(80, 12) }, titleText = 25,
+        tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(196, 12) }, tabTitleText = 22,
         search   = { Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12) },
-        sub      = { Size = UDim2.fromOffset(CONTENT_W, 26),  Position = UDim2.fromOffset(CONTENT_X, 74) },
-        page     = { Size = UDim2.fromOffset(CONTENT_W, 377), Position = UDim2.fromOffset(CONTENT_X, 108) },
-        panel    = { Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0) },
+        sub      = { Size = UDim2.fromOffset(WIDTH - 94, 26),  Position = UDim2.fromOffset(80, 74) },
+        page     = { Size = UDim2.fromOffset(WIDTH - 94, 377), Position = UDim2.fromOffset(80, 108) },
         colW     = COL_W,
         dragW    = WIDTH - 408,
     }
@@ -1618,7 +1583,6 @@ function Library:CreateWindow(cfg)
         local o = (mode == "top") and TOPMODE or SIDEMODE
         railMode = mode
         tabLayout.FillDirection = (mode == "top") and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
-        Tween(menuBg, .45, { Size = o.panel.Size, Position = o.panel.Position }, Enum.EasingStyle.Quint)
         Tween(tabBubble, .45, { Size = o.rail.Size, Position = o.rail.Position }, Enum.EasingStyle.Quint)
         Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
         Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
@@ -1825,7 +1789,7 @@ function Library:CreateWindow(cfg)
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
             dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
             holdFired = false
-            pressId = pressId + (1)
+            pressId += 1
             local id = pressId
             -- Nothing draws for the first second; the padlock animation only starts
             -- once the hold has lasted LOCK_SHOW_DELAY, then runs until the lock.
@@ -1863,7 +1827,7 @@ function Library:CreateWindow(cfg)
             if not dragging then return end
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
             dragging = false
-            pressId = pressId + (1)
+            pressId += 1
             if holdFired then holdFired = false; return end   -- hold already toggled the lock
             cancelCharge()
             if not moved then setMenu(not menuOpen) end
@@ -1883,7 +1847,7 @@ function Library:CreateWindow(cfg)
         if Tab.Group == 0 and not arrowBtn then
             arrowBtn = New("TextButton", {
                 Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
-                BackgroundTransparency = 0.55, AutoButtonColor = false, Text = "",
+                BackgroundTransparency = 0.2, AutoButtonColor = false, Text = "",
                 LayoutOrder = nextOrder(), Parent = tabList,
             }, { Corner(10), Stroke() })
             arrowGlyph = New("Frame", {
@@ -1895,12 +1859,12 @@ function Library:CreateWindow(cfg)
             Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
                 Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
             table.insert(railItems, { obj = arrowBtn, h = 26 })
-            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint) end)
-            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint) end)
             -- A click swaps the visible tab group (1 <-> 2).
             arrowBtn.InputBegan:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
             end)
             arrowBtn.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -1909,63 +1873,28 @@ function Library:CreateWindow(cfg)
                     Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
             end)
         end
 
         local btn = New("TextButton", {
-            Size = UDim2.fromOffset(54, 54), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(48, 48), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
-        table.insert(railItems, { obj = btn, h = 54 })
+        table.insert(railItems, { obj = btn, h = 48 })
         layoutRail()
-        -- Glass fill that fades in once the tab becomes the active one.
-        local btnFill = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
-            BorderSizePixel = 0, ZIndex = 0, Parent = btn,
-        }, { Corner(100) })
-        New("UIGradient", {
-            Rotation = 120,
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 0.9),
-            }),
-            Parent = btnFill,
-        })
         -- Animated ring that hugs the circular tab symbol
         local ring = New("UIStroke", {
             Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 26, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
-        -- Shockwave ring that bursts out of a tab when it is picked.
-        local function tabRipple()
-            local w = New("Frame", {
-                Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                BackgroundTransparency = 1, ZIndex = 1, Parent = btn,
-            }, { Corner(100), Stroke(Theme.Accent, 0.25) })
-            local ws = w:FindFirstChildOfClass("UIStroke")
-            if ws then ws.Thickness = 2 end
-            Tween(w, 0.55, { Size = UDim2.fromScale(1.9, 1.9) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-            if ws then Tween(ws, 0.55, { Transparency = 1, Thickness = 4 }, Enum.EasingStyle.Quad) end
-            task.delay(0.6, function() if w then w:Destroy() end end)
-        end
-        -- Springy scale punch so picking a tab feels tactile.
-        local function tabPunch()
-            Tween(btnScale, 0.16, { Scale = 1.22 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            task.delay(0.16, function() Tween(btnScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
-        end
+        local iconLbl = Icon(icon or "", 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
         btn.MouseEnter:Connect(function()
-            if Window.CurrentTab ~= Tab then
-                Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back)
-                Tween(ring, .2, { Transparency = 0.35, Thickness = 2 }, Enum.EasingStyle.Quint)
-            end
+            if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
         end)
         btn.MouseLeave:Connect(function()
-            if Window.CurrentTab ~= Tab then
-                Tween(btnScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-                Tween(ring, .25, { Transparency = 0.85, Thickness = 1.5 }, Enum.EasingStyle.Quint)
-            end
+            Tween(btnScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
         end)
 
         -- Section bar (the row of sub-tab buttons). It carries a sliding
@@ -2007,7 +1936,7 @@ function Library:CreateWindow(cfg)
             end
         end)
 
-        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring, Tab.Fill = btn, subBar, iconLbl, btnScale, name, ring, btnFill
+        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
 
         -- Glide the highlight so it rests under the active section.
         local function movePill(instant)
@@ -2042,19 +1971,14 @@ function Library:CreateWindow(cfg)
             if Window.CurrentTab == Tab then return end
             for _, t in ipairs(Window.Tabs) do
                 Tween(t.Button, .35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-                if t.Fill then Tween(t.Fill, .3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint) end
                 if t.IconLbl then Tween(t.IconLbl, .3, { ImageColor3 = Theme.Accent }, Enum.EasingStyle.Quint) end
                 if t.Scale then Tween(t.Scale, .3, { Scale = 1 }, Enum.EasingStyle.Quint) end
-                if t.Ring then Tween(t.Ring, .3, { Transparency = 0.85, Thickness = 1.5 }, Enum.EasingStyle.Quint) end
                 t.SubBar.Visible = false
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
             btn.BackgroundTransparency = 0.45
-            Tween(btnFill, .3, { BackgroundTransparency = 0.12 }, Enum.EasingStyle.Quint)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            tabRipple()
-            tabPunch()
             tabTitle.TextTransparency = 1
             tabTitle.Text = Tab.Name
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
@@ -2170,7 +2094,7 @@ function Library:CreateWindow(cfg)
                 task.spawn(function()
                     local clock, speed = 0, opts.Speed or 3.2
                     while screen.Parent do
-                        clock = clock + (task.wait(0.03))
+                        clock += task.wait(0.03)
                         local accent = Theme.Accent
                         local headX = (clock / speed) % 1
                         for _, s in ipairs(segs) do
@@ -2209,7 +2133,7 @@ function Library:CreateWindow(cfg)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
@@ -2225,7 +2149,7 @@ function Library:CreateWindow(cfg)
                 })
                 local n = 0
                 local function row(h, text)
-                    n = n + (1)
+                    n += 1
                     local f = New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
                     if text and text ~= "" then
                         table.insert(Window.Searchables, { obj = f, text = string.lower(text), page = page })
@@ -2389,14 +2313,11 @@ function Library:CreateWindow(cfg)
                     local r = row(26, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -152, 1, 0), Parent = r })
                     local bar = New("TextButton", {
-                        Size = UDim2.fromOffset(104, 10), Position = UDim2.new(1, -152, 0, 8),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(5), Stroke(Theme.Border, 0.88) })
-                    -- Liquid fill: a themed gradient that swells as the value rises,
-                    -- edged with a soft accent glow.
-                    local fillGlow = Stroke(Theme.Accent, 0.5); fillGlow.Thickness = 3
+                        Size = UDim2.fromOffset(92, 8), Position = UDim2.new(1, -142, 0, 9),
+                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
+                    }, { Corner(5) })
+                    local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
                     local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bar }, { Corner(5), fillGlow })
-                    themedGradient({ Rotation = 0, Parent = fill }, accentSolid)
                     -- Liquid wave: a soft highlight band that flows across the filled portion.
                     local wave = New("Frame", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
@@ -2421,19 +2342,13 @@ function Library:CreateWindow(cfg)
                         BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0,
                         ZIndex = 3, Parent = fill,
                     })
-                    local grabGlow = Stroke(Theme.Accent, 0.3); grabGlow.Thickness = 3
+                    local grabGlow = Stroke(Theme.Accent, 0.35); grabGlow.Thickness = 3
                     local grab = New("Frame", {
-                        Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
-                        BackgroundColor3 = Theme.Text, Parent = bar,
-                    }, { Corner(10), grabGlow })
-                    -- Glass bead: a sheen across the knob so it catches the light.
-                    New("UIGradient", {
-                        Rotation = 120,
-                        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.8) }),
-                        Parent = grab,
-                    })
-                    Icon(Icons.crown, 11, Theme.Accent, {
-                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = grab })
+                        Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
+                        BackgroundColor3 = Theme.Accent, Parent = bar,
+                    }, { Corner(9), grabGlow })
+                    Icon(Icons.crown, 10, Theme.Button, {
+                        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = grab })
                     -- Soft halo that travels with the knob for a glowing look
                     New("Frame", {
                         Size = UDim2.fromScale(2.1, 2.1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
@@ -2487,7 +2402,7 @@ function Library:CreateWindow(cfg)
                     local function selText()
                         if not multi then return tostring(sel or "") end
                         local n = 0
-                        for _ in pairs(sel) do n = n + (1) end
+                        for _ in pairs(sel) do n += 1 end
                         if n == 0 then return "None" end
                         if n == 1 then for k in pairs(sel) do return tostring(k) end end
                         return n .. " selected"
@@ -2497,25 +2412,20 @@ function Library:CreateWindow(cfg)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local box = New("TextButton", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
-                    }, { Corner(10), Stroke() })
-                    -- Glass sheen on the closed list so it matches the rest of the menu.
-                    glassSheen(box, 10, 115)
+                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
+                    }, { Corner(8), Stroke() })
                     local pv = Label({ Text = selText(), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
-                        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), ZIndex = 2, Parent = box })
+                        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
                     local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
                         Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -10, 0, 10),
-                        AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2, Parent = box })
+                        AnchorPoint = Vector2.new(0.5, 0.5), Parent = box })
 
                     local popup = New("ScrollingFrame", {
                         Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
-                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.05, BorderSizePixel = 0,
+                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1, BorderSizePixel = 0,
                         ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
-                    }, { Corner(12), Stroke(Theme.Accent, 0.75),
-                        New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }),
-                        New("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4),
-                            PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }) })
+                    }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
                     -- GroupTransparency fades the whole list (background + rows) in one
                     -- property, but it is not on every client build, so detect it once.
                     local canFade = pcall(function() popup.GroupTransparency = popup.GroupTransparency end)
@@ -2532,19 +2442,15 @@ function Library:CreateWindow(cfg)
                         for i, it in ipairs(items) do
                             local selected = isSel(it)
                             local b = New("TextButton", {
-                                Size = UDim2.new(1, 0, 0, rowH), BackgroundColor3 = selected and Theme.Accent or Theme.Text,
-                                BackgroundTransparency = selected and 0.5 or 1, AutoButtonColor = false, ZIndex = 51,
+                                Size = UDim2.new(1, 0, 0, rowH), BackgroundColor3 = Theme.FrameActive,
+                                BackgroundTransparency = selected and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
                                 Text = (multi and (selected and "  [x] " or "  [ ] ") or "  ") .. tostring(it),
                                 Font = Theme.Font, TextSize = rowText,
                                 TextColor3 = selected and Theme.Text or Theme.TextDisabled,
                                 TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, Parent = popup,
-                            }, { Corner(8) })
-                            b.MouseEnter:Connect(function()
-                                if not isSel(it) then b.BackgroundTransparency = 0.75; b.TextColor3 = Theme.Text end
-                            end)
-                            b.MouseLeave:Connect(function()
-                                if not isSel(it) then b.BackgroundTransparency = 1; b.TextColor3 = Theme.TextDisabled end
-                            end)
+                            })
+                            b.MouseEnter:Connect(function() if not isSel(it) then b.TextColor3 = Theme.Text end end)
+                            b.MouseLeave:Connect(function() if not isSel(it) then b.TextColor3 = Theme.TextDisabled end end)
                             b.MouseButton1Click:Connect(function()
                                 if multi then
                                     sel[it] = (not sel[it]) and true or nil
@@ -2684,30 +2590,15 @@ function Library:CreateWindow(cfg)
 
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
-                    local r = row(28, o.Name)
+                    local r = row(25, o.Name)
                     local b = New("TextButton", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.35,
-                        AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
-                    }, { Corner(12) })
-                    -- Glass body: a soft top-to-bottom tint so the button reads as
-                    -- a curved pane rather than a flat fill.
-                    themedGradient({ Rotation = 90, Parent = b }, function()
-                        return ColorSequence.new({
-                            ColorSequenceKeypoint.new(0, Theme.Button:Lerp(Color3.new(1, 1, 1), 0.12)),
-                            ColorSequenceKeypoint.new(1, Theme.Button:Lerp(Color3.new(0, 0, 0), 0.26)),
-                        })
-                    end)
-                    glassSheen(b, 12, 115)
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
+                        Text = "", ClipsDescendants = true, Parent = r,
+                    }, { Corner(10) })
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
                     -- Accent border that lights up (and thickens) while hovered.
                     local bStroke = Stroke(Theme.Accent, 0.85)
                     bStroke.Parent = b
-                    -- Small accent bar on the left edge: it grows into a tall tab and
-                    -- brightens as the button is hovered, so the row reads as active.
-                    local lead = New("Frame", {
-                        Size = UDim2.new(0, 3, 0, 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0),
-                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 2, Parent = b,
-                    }, { Corner(100) })
                     -- Soft highlight band that sweeps across the button on hover / press.
                     local shine = New("Frame", {
                         Size = UDim2.new(0.4, 0, 1, 0), Position = UDim2.new(-0.5, 0, 0, 0),
@@ -2724,13 +2615,13 @@ function Library:CreateWindow(cfg)
                     })
                     -- Text sits above the shine so the sweep never hides the label.
                     local txt = New("TextLabel", {
-                        Size = UDim2.new(1, -34, 1, 0), Position = UDim2.fromOffset(20, 0), BackgroundTransparency = 1, Text = o.Name,
-                        Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = b,
+                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = o.Name,
+                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+                        ZIndex = 2, Parent = b,
                     })
                     local sweep = 0
                     local function playShine()
-                        sweep = sweep + (1)
+                        sweep += 1
                         local my = sweep
                         shine.Position = UDim2.new(-0.5, 0, 0, 0)
                         Tween(shine, .55, { Position = UDim2.new(1.1, 0, 0, 0) }, Enum.EasingStyle.Quart)
@@ -2739,24 +2630,22 @@ function Library:CreateWindow(cfg)
                         end)
                     end
                     b.MouseEnter:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.2 }); txt.TextColor3 = Theme.Text
+                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); txt.TextColor3 = Theme.Text
                         Tween(bScale, .25, { Scale = 1.03 }, Enum.EasingStyle.Back)
-                        Tween(bStroke, .2, { Transparency = 0.2, Thickness = 1.5 }, Enum.EasingStyle.Quint)
-                        Tween(lead, .25, { Size = UDim2.new(0, 3, 0, 20), BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
+                        Tween(bStroke, .2, { Transparency = 0.25, Thickness = 1.5 }, Enum.EasingStyle.Quint)
                         playShine()
                     end)
                     b.MouseLeave:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.35 }); txt.TextColor3 = Theme.TextDisabled
+                        Tween(b, .15, { BackgroundColor3 = Theme.Button }); txt.TextColor3 = Theme.TextDisabled
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
                         Tween(bStroke, .25, { Transparency = 0.85, Thickness = 1 }, Enum.EasingStyle.Quint)
-                        Tween(lead, .25, { Size = UDim2.new(0, 3, 0, 10), BackgroundTransparency = 0.4 }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseButton1Down:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive, BackgroundTransparency = 0.1 })
-                        bScale.Scale = 0.96
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
+                        bScale.Scale = 0.94
                     end)
                     b.MouseButton1Up:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.2 })
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
                         Tween(bScale, .4, { Scale = 1.03 }, Enum.EasingStyle.Back)
                         playShine()
                     end)
@@ -3121,7 +3010,7 @@ function Library:CreateWindow(cfg)
                         while rotor.Parent do
                             local dt = task.wait(0.03)
                             local playing = o.IsPlaying and o.IsPlaying() or false
-                            t = t + (dt)
+                            t += dt
                             angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
                             rotor.Rotation = angle
                             for i, bar in ipairs(bars) do
@@ -3172,7 +3061,7 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
                 })
-                fullH = fullH + (H + 8)
+                fullH += H + 8
                 Sub.Left.Position  = UDim2.fromOffset(0, fullH)
                 Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
                 local ch = math.max(0, 377 - fullH)
@@ -3185,11 +3074,10 @@ function Library:CreateWindow(cfg)
                 local headStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
-                themedGradient({ Rotation = 0, Parent = box }, panelTint)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3296,7 +3184,7 @@ function Library:CreateWindow(cfg)
                     while avBubble.Parent do
                         avRing.Rotation = rot
                         rot = (rot + 2.6) % 360
-                        clock = clock + (task.wait(0.03))
+                        clock += task.wait(0.03)
                         -- Gentle breathing so the ring feels alive.
                         local wave = (math.sin(clock * 2.4) + 1) * 0.5
                         avStroke.Transparency = 0.15 + wave * 0.25
@@ -3328,44 +3216,12 @@ function Library:CreateWindow(cfg)
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
                 local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
-                -- A short accent tick marks the start of the identity block.
-                local nameBar = New("Frame", {
-                    Size = UDim2.fromOffset(3, 34), Position = UDim2.fromOffset(textX - 9, pad + 5),
-                    BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 4, Parent = box,
-                }, { Corner(100) })
-                themedGradient({ Rotation = 90, Parent = nameBar }, function()
-                    local a = Theme.Accent
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.55)),
-                        ColorSequenceKeypoint.new(0.55, a),
-                        ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.35)),
-                    })
-                end)
-                local nameLbl = Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
+                Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
                     TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
-                -- Gradient sheen + thin outline so the name pops off the panel.
-                themedGradient({ Rotation = 0, Parent = nameLbl }, function()
-                    local a = Theme.Accent
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, Color3.new(1, 1, 1)),
-                        ColorSequenceKeypoint.new(0.45, a:Lerp(Color3.new(1, 1, 1), 0.45)),
-                        ColorSequenceKeypoint.new(1.00, a:Lerp(Color3.new(1, 1, 1), 0.12)),
-                    })
-                end)
-                New("UIStroke", { Color = Theme.Accent, Transparency = 0.55, Thickness = 1, Parent = nameLbl })
-                -- The @username rides in a little rounded chip under the name.
-                local userChip = New("Frame", {
-                    Position = UDim2.fromOffset(textX, pad + 38), AutomaticSize = Enum.AutomaticSize.X,
-                    Size = UDim2.fromOffset(0, 18), BackgroundColor3 = Theme.FrameInactive,
-                    BackgroundTransparency = 0.4, BorderSizePixel = 0, Parent = box,
-                }, {
-                    Corner(9),
-                    New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
-                })
-                Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 13,
-                    TextColor3 = Theme.TextDisabled, Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X,
-                    Parent = userChip })
+                Label({ Text = "@" .. (o.Username or LocalPlayer.Name), Font = Theme.Font, TextSize = 14,
+                    TextColor3 = Theme.TextDisabled, Size = UDim2.new(0, textW, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd,
+                    Position = UDim2.fromOffset(textX, pad + 36), Parent = box })
                 local idBubble = New("Frame", {
                     Size = UDim2.fromOffset(132, 22), Position = UDim2.fromOffset(textX, pad + 58),
                     BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
@@ -3405,7 +3261,7 @@ function Library:CreateWindow(cfg)
 
                 local function refresh()
                     local n = 0
-                    for _ in ipairs(Players:GetPlayers()) do n = n + (1) end
+                    for _ in ipairs(Players:GetPlayers()) do n += 1 end
                     pcValue.Text = tostring(n)
                 end
                 refresh()
@@ -3433,7 +3289,7 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
                 })
-                fullH = fullH + (H + 8)
+                fullH += H + 8
                 Sub.Left.Position  = UDim2.fromOffset(0, fullH)
                 Sub.Right.Position = UDim2.fromOffset(COL_W + 8, fullH)
                 local ch = math.max(0, 377 - fullH)
@@ -3444,7 +3300,7 @@ function Library:CreateWindow(cfg)
                 local boardStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.26, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)
@@ -3485,7 +3341,7 @@ function Library:CreateWindow(cfg)
                 task.spawn(function()
                     local clock = 0
                     while searchBar.Parent do
-                        clock = clock + (task.wait(0.03))
+                        clock += task.wait(0.03)
                         if not input:IsFocused() then
                             local wave = (math.sin(clock * 2.4) + 1) * 0.5
                             barStroke.Transparency = 0.55 + (1 - wave) * 0.4
@@ -3507,13 +3363,13 @@ function Library:CreateWindow(cfg)
 
                 local rowH, btnS, gapB, padR = 72, 38, 8, 10
                 local avSize = 52
-                local hpW, studsW, idW, pingW = 110, 76, 108, 58
+                local hpW, studsW, idW = 110, 76, 108
                 -- Space the right-hand cluster eats, measured from the row edge
-                -- (ping bubble, id bubble, studs, star, teleport, eye, health) so
-                -- the name can be sized against what is left.
+                -- (id bubble, studs, star, teleport, eye, health) so the name can
+                -- be sized against what is left.
                 local clusterR = padR + hpW + gapB + (btnS + gapB) * 3
                 local btnR = padR + hpW + gapB          -- right edge of the star (leftmost action button)
-                local reserve = clusterR + studsW + gapB + idW + gapB + pingW
+                local reserve = clusterR + studsW + gapB + idW
                 local nameX = 12 + avSize + 12
                 local avatarCache = {}
                 -- Colour sequence for the avatar ring: a single bright band on top of
@@ -3873,17 +3729,6 @@ function Library:CreateWindow(cfg)
                         TextColor3 = Theme.Accent, Size = UDim2.fromScale(1, 1),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
-                    -- ping bubble: sits just left of the id bubble. Its value is
-                    -- refreshed by the live stats loop below from the player's own
-                    -- network ping (shows "-" for offline entries).
-                    local pingBubble = New("Frame", {
-                        Size = UDim2.fromOffset(pingW, 24), AnchorPoint = Vector2.new(1, .5),
-                        Position = UDim2.new(1, -(clusterR + studsW + gapB + idW + gapB), .5, 0),
-                        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1, BorderSizePixel = 0, Parent = row,
-                    }, { Corner(100), Stroke(Theme.Border, 0.7) })
-                    local pingLbl = Label({ Text = "-", Font = Theme.FontBold, TextSize = 12, TextColor3 = Theme.TextDisabled,
-                        Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Parent = pingBubble })
-
                     -- studs read-out (right cluster, left of the id bubble)
                     local studs = Label({ Text = "-", Font = Theme.FontBold, TextSize = 15, TextColor3 = Theme.Accent,
                         Size = UDim2.fromOffset(studsW, 18), AnchorPoint = Vector2.new(1, .5),
@@ -3984,16 +3829,6 @@ function Library:CreateWindow(cfg)
                         hpFill.BackgroundColor3 = Color3.fromRGB(220, 45, 45):Lerp(Color3.fromRGB(70, 200, 110), frac)
                         hpTxt.Text = string.format("%d", math.floor(h + 0.5))
                     end
-                    -- ms is the player's round-trip ping, or nil when they are gone.
-                    r.SetPing = function(ms)
-                        if ms then
-                            pingLbl.Text = string.format("%d ms", ms)
-                            pingLbl.TextColor3 = Theme.Text
-                        else
-                            pingLbl.Text = "-"
-                            pingLbl.TextColor3 = Theme.TextDisabled
-                        end
-                    end
                     return r
                 end
 
@@ -4009,7 +3844,7 @@ function Library:CreateWindow(cfg)
                     for _, r in pairs(rows) do
                         local v = matches(r.entry)
                         r.frame.Visible = v
-                        if v then shown = shown + (1) end
+                        if v then shown += 1 end
                     end
                     countLabel.Text = shown .. " ONLINE"
                 end
@@ -4027,7 +3862,7 @@ function Library:CreateWindow(cfg)
                     ordered = players
                     local order = 0
                     for _, entry in ipairs(players) do
-                        order = order + (1)
+                        order += 1
                         local r = buildRow(entry)
                         r.frame.LayoutOrder = order
                         rows[entry.UserId or entry.Name] = r
@@ -4045,22 +3880,14 @@ function Library:CreateWindow(cfg)
                 -- orphaned the frame inside the list, so a rejoin showed them twice.
                 Players.PlayerRemoving:Connect(function() task.defer(Rebuild) end)
 
-                -- Live stat refresh (studs / health / ping) without rebuilding rows.
+                -- Live stat refresh (studs / health) without rebuilding rows.
                 task.spawn(function()
                     while box.Parent do
-                        for _, r in pairs(rows) do
-                            if o.GetStats then
+                        if o.GetStats then
+                            for _, r in pairs(rows) do
                                 local ok, st = pcall(o.GetStats, r.entry)
                                 if ok and st then r.SetStats(st.Studs, st.Health, st.MaxHealth) end
                             end
-                            -- Ping of the player behind this row (nil when they left).
-                            local plr = r.entry.Player
-                            local ms
-                            if plr then
-                                local ok2, ping = pcall(function() return plr:GetNetworkPing() end)
-                                if ok2 and type(ping) == "number" then ms = math.floor(ping * 1000 + 0.5) end
-                            end
-                            r.SetPing(ms)
                         end
                         task.wait(0.25)
                     end
@@ -4153,7 +3980,7 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromOffset(720, 200), BackgroundTransparency = 1, GroupTransparency = 1,
             ZIndex = 200, Parent = gui,
         })
-        local splashScale = New("UIScale", { Scale = 0.85, Parent = splash })
+        local splashScale = New("UIScale", { Scale = 0.6, Parent = splash })
         local row = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = splash,
         }, {
@@ -4164,9 +3991,7 @@ function Library:CreateWindow(cfg)
             }),
         })
 
-        -- Each letter is its own wrapper so it can fly in, spin and scale on its
-        -- own. Letters alternate above / below the line and snap upright with a
-        -- springy Back ease, so the wordmark assembles as a bouncing wave.
+        -- Build each letter as its own wrapper (so it can animate independently)
         local letters = {}
         local word = "URIEL"
         for i = 1, #word do
@@ -4177,56 +4002,47 @@ function Library:CreateWindow(cfg)
             local ch = Label({
                 Text = string.sub(word, i, i), Font = splashFont, TextSize = 120, TextColor3 = Theme.Accent,
                 TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                Size = UDim2.fromScale(1, 1), TextTransparency = 1, ZIndex = 201, Parent = wrap,
+                Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 60), TextTransparency = 1,
+                ZIndex = 201, Parent = wrap,
             })
             New("UIStroke", { Color = Theme.Accent, Transparency = 0.2, Thickness = 2, Parent = ch })
-            local chGrad = New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
-            local chScale = New("UIScale", { Scale = 0.25, Parent = wrap })
-            -- Seed the fly-in pose: odd letters dive from above, even from below.
-            local dir = (i % 2 == 0) and 1 or -1
-            ch.Position = UDim2.new(0.5, dir * 30, 0.5, dir * 150)
-            ch.Rotation = -dir * 85
-            table.insert(letters, { ch = ch, scale = chScale, grad = chGrad, dir = dir })
+            New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
+            local chScale = New("UIScale", { Scale = 0.5, Parent = wrap })
+            table.insert(letters, { ch = ch, scale = chScale })
         end
 
-        -- Curtain opens as the letters dive into place.
+        -- Staggered pop-in (rise + fade + elastic scale)
         Tween(splash, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(splashScale, 0.8, { Scale = 1 }, Enum.EasingStyle.Quint)
+        Tween(splashScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back)
         for i, L in ipairs(letters) do
-            task.delay((i - 1) * 0.08, function()
-                Tween(L.ch, 0.65, { TextTransparency = 0, Position = UDim2.fromScale(0.5, 0.5), Rotation = 0 },
-                    Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-                Tween(L.scale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            task.delay((i - 1) * 0.075, function()
+                Tween(L.ch, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
+                Tween(L.scale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
             end)
         end
 
-        -- A bright band travels left-to-right through the wordmark, each letter
-        -- slightly out of phase so the highlight ripples across the row.
+        -- Flowing shimmer across the letters while the loader is up
         task.spawn(function()
             local t = 0
             while splash.Parent do
-                t = t + (task.wait(0.03))
-                for i, L in ipairs(letters) do
-                    L.grad.Offset = Vector2.new(((t * 0.7 + i * 0.16) % 1.6) - 0.3, 0)
+                t += task.wait(0.03)
+                for _, L in ipairs(letters) do
+                    local g = L.ch:FindFirstChildOfClass("UIGradient")
+                    if g then g.Rotation = (t * 100) % 360 end
                 end
             end
         end)
 
-        -- Hold briefly, then the wordmark implodes: letters spin down and shrink
-        -- toward the centre while the whole group fades out.
+        -- Hold ~2s, then letters fly out and the splash fades
         task.delay(2, function()
             for i, L in ipairs(letters) do
-                task.delay((i - 1) * 0.05, function()
-                    Tween(L.ch, 0.45, { TextTransparency = 1, Rotation = L.dir * 200,
-                        Position = UDim2.new(0.5, -L.dir * 20, 0.5, -L.dir * 60) },
-                        Enum.EasingStyle.Back, Enum.EasingDirection.In)
-                    Tween(L.scale, 0.45, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+                task.delay((#letters - i) * 0.05, function()
+                    Tween(L.ch, 0.3, { TextTransparency = 1, Position = UDim2.fromOffset(0, -50) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
                 end)
             end
-            Tween(splash, 0.55, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(splashScale, 0.55, { Scale = 1.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            task.wait(0.7)
+            Tween(splash, 0.5, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(splashScale, 0.5, { Scale = 1.25 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(0.6)
             splash:Destroy()
         end)
     end
@@ -4257,7 +4073,7 @@ local function buildESP(Window, Tab, IconSet)
     -- ---------- one Heartbeat loop shared by every ESP sub-feature ----------
     local ESP_subs, ESP_loop, ESP_sid = {}, nil, 0
     local function LoopConnect(fn)
-        ESP_sid = ESP_sid + (1)
+        ESP_sid += 1
         local id = ESP_sid
         ESP_subs[id] = fn
         if not ESP_loop then
@@ -5061,7 +4877,7 @@ local function buildESP(Window, Tab, IconSet)
 
         local lI, cI = 0, 0
         local function addLine(x1, y1, x2, y2)
-            lI = lI + (1)
+            lI += 1
             local l = getCrossLine(lI)
             if l then
                 l.From = Vector2.new(x1, y1)
@@ -5072,7 +4888,7 @@ local function buildESP(Window, Tab, IconSet)
             end
         end
         local function addCircle(radius, filled)
-            cI = cI + (1)
+            cI += 1
             local c = getCrossCircle(cI)
             if c then
                 c.Position = Vector2.new(cx, cy)
@@ -6132,7 +5948,7 @@ local function buildESP(Window, Tab, IconSet)
             if not entry or now - entry.t > 1 then
                 RemoteSpamWindow[self] = { t = now, n = 1 }
             else
-                entry.n = n + (1)
+                entry.n += 1
                 if entry.n > RemoteSpamLimit then return nil end
             end
         end

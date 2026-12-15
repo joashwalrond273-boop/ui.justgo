@@ -875,11 +875,6 @@ function Library:CreateWindow(cfg)
             baseScale = computeScale()
             main.Visible = true
             main.GroupTransparency = 1
-            -- Replay the "pour out of the tab" flow so the menus animate in with
-            -- the window instead of just appearing fully settled.
-            if Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Flow then
-                Window.CurrentTab.Current.Flow()
-            end
             uiScale.Scale = effScale() * 0.86
             -- Rise into place from a little below, keeping the user's drag position.
             local home = main.Position
@@ -1085,6 +1080,15 @@ function Library:CreateWindow(cfg)
         return g
     end
     local function accentSolid() return ColorSequence.new(Theme.Accent) end
+    -- Group-box ("menu") panel tint: a bright accent on the left fading into a
+    -- deep shade of the same accent on the right, so it matches the theme.
+    local function panelTint()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.15)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.72)),
+        })
+    end
 
     -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
     do
@@ -2052,12 +2056,7 @@ function Library:CreateWindow(cfg)
             tabTitle.Text = Tab.Name
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
             layoutSubs()
-            if Tab.Current then
-                Tab.Current.Page.Visible = true
-                if Tab.Current.Flow then Tab.Current.Flow() end
-            elseif Tab.Subtabs[1] then
-                Tab.Subtabs[1]:Select()
-            end
+            if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
             animatePage()
             runSearch()
         end
@@ -2085,27 +2084,6 @@ function Library:CreateWindow(cfg)
             -- below them can be pushed down / shortened accordingly.
             local fullH = 0
 
-            -- Menus on this page, registered by buildGroup/AddHeader. When the page
-            -- is shown they stagger-slide in from the rail side so the panels look
-            -- like they pour out of the tab you just pressed. `rest` keeps each
-            -- element's resting X/Y so the slide always resolves to the right spot.
-            local flowGroups = {}
-            local function flowIn()
-                for i, e in ipairs(flowGroups) do
-                    local obj = e.obj
-                    if obj and obj.Parent then
-                        obj.Position = UDim2.fromOffset(e.restX - 42, e.restY)
-                        if e.scale then e.scale.Scale = 0.9 end
-                        task.delay((i - 1) * 0.05, function()
-                            if not obj.Parent then return end
-                            Tween(obj, 0.55, { Position = UDim2.fromOffset(e.restX, e.restY) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                            if e.scale then Tween(e.scale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end
-                        end)
-                    end
-                end
-            end
-            Sub.Flow = flowIn
-
             function Sub:Select()
                 for _, s in ipairs(Tab.Subtabs) do
                     s.Page.Visible = false
@@ -2118,7 +2096,6 @@ function Library:CreateWindow(cfg)
                 sb.TextColor3 = Theme.Text
                 movePill()
                 animatePage()
-                flowIn()
                 runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
@@ -2213,17 +2190,12 @@ function Library:CreateWindow(cfg)
                 local headerless = (gname == nil or gname == "")
                 local boxY = headerless and 0 or 24
                 if not headerless then
-                    -- Accent tick that marks the head of every menu.
-                    local tick = New("Frame", {
-                        Size = UDim2.fromOffset(3, 13), Position = UDim2.fromOffset(0, 3),
-                        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = holder,
-                    }, { Corner(2) })
-                    local tx = 14
+                    local tx = 12
                     if gicon then
-                        Icon(gicon, 13, Theme.Accent, { Position = UDim2.fromOffset(11, 2), ImageTransparency = 0.15, Parent = holder })
-                        tx = 30
+                        Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
+                        tx = 28
                     end
-                    Label({ Text = string.upper(gname), TextTransparency = 0.25, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
+                    Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 end
                 local boxStroke = Stroke(Theme.Border, 0.78)
                 -- Every menu panel wears the same chasing light band as the tab
@@ -2235,26 +2207,9 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(16), boxStroke })
-                -- Glassy diagonal tint: a lit highlight up top sinking into a deep
-                -- shade at the bottom, with the theme accent bleeding through, so each
-                -- menu reads as a curved sheet of glass rather than a flat card.
-                themedGradient({ Rotation = 116, Parent = box }, function()
-                    local a, base = Theme.Accent, Theme.GroupBoxBg
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, base:Lerp(Color3.new(1, 1, 1), 0.15)),
-                        ColorSequenceKeypoint.new(0.45, base:Lerp(a, 0.10)),
-                        ColorSequenceKeypoint.new(1.00, base:Lerp(Color3.new(0, 0, 0), 0.42)),
-                    })
-                end)
-                -- Bright accent hairline catching the top edge of the glass.
-                New("Frame", {
-                    Size = UDim2.new(1, -36, 0, 1), Position = UDim2.fromOffset(18, 0),
-                    BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = box,
-                })
-                local boxScale = New("UIScale", { Scale = 1, Parent = box })
-                -- Registered so it can pour out of the rail when the page is shown.
-                table.insert(flowGroups, { obj = box, restX = 0, restY = boxY, scale = boxScale })
+                }, { Corner(14), boxStroke })
+                -- Panel tint follows the active theme (bright accent -> deep shade).
+                themedGradient({ Rotation = 0, Parent = box }, panelTint)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -2726,29 +2681,24 @@ function Library:CreateWindow(cfg)
 
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
-                    local r = row(30, o.Name)
+                    local r = row(28, o.Name)
                     local b = New("TextButton", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
                         Text = "", ClipsDescendants = true, Parent = r,
-                    }, { Corner(16) })
-                    -- Glass body: a top-lit pane sinking into a deep shade.
+                    }, { Corner(14) })
+                    -- Glass body: a soft top-to-bottom tint so the button reads as
+                    -- a curved pane rather than a flat fill.
                     themedGradient({ Rotation = 90, Parent = b }, function()
                         return ColorSequence.new({
-                            ColorSequenceKeypoint.new(0, Theme.Button:Lerp(Color3.new(1, 1, 1), 0.14)),
-                            ColorSequenceKeypoint.new(1, Theme.Button:Lerp(Color3.new(0, 0, 0), 0.34)),
+                            ColorSequenceKeypoint.new(0, Theme.Button:Lerp(Color3.new(1, 1, 1), 0.10)),
+                            ColorSequenceKeypoint.new(1, Theme.Button:Lerp(Color3.new(0, 0, 0), 0.28)),
                         })
                     end)
-                    glassSheen(b, 16, 118)
+                    glassSheen(b, 14, 115)
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
                     -- Accent border that lights up (and thickens) while hovered.
                     local bStroke = Stroke(Theme.Accent, 0.85)
                     bStroke.Parent = b
-                    -- Glowing accent bar clinging to the leading edge; it grows on hover.
-                    local lead = New("Frame", {
-                        Size = UDim2.new(0, 4, 0.4, 0), Position = UDim2.new(0, 9, 0.5, 0),
-                        AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = Theme.Accent,
-                        BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 2, Parent = b,
-                    }, { Corner(2) })
                     -- Soft highlight band that sweeps across the button on hover / press.
                     local shine = New("Frame", {
                         Size = UDim2.new(0.4, 0, 1, 0), Position = UDim2.new(-0.5, 0, 0, 0),
@@ -2763,17 +2713,18 @@ function Library:CreateWindow(cfg)
                         }),
                         Parent = shine,
                     })
-                    -- Label + a trailing chevron that slides forward on hover.
+                    -- Text sits above the shine so the sweep never hides the label.
                     local txt = New("TextLabel", {
-                        Size = UDim2.new(1, -64, 1, 0), Position = UDim2.fromOffset(28, 0), BackgroundTransparency = 1,
-                        Text = o.Name, Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3, Parent = b,
+                        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = o.Name,
+                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+                        ZIndex = 2, Parent = b,
                     })
-                    local chev = New("TextLabel", {
-                        Size = UDim2.fromOffset(24, 26), Position = UDim2.new(1, -30, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-                        BackgroundTransparency = 1, Text = ">", Font = Theme.FontBold, TextSize = Theme.TextSize + 3,
-                        TextColor3 = Theme.Accent, TextTransparency = 0.5, ZIndex = 3, Parent = b,
-                    })
+                    -- A thin accent line slides under the label while hovered.
+                    local underline = New("Frame", {
+                        Size = UDim2.new(0.35, 0, 0, 2), Position = UDim2.new(0.5, 0, 1, -4),
+                        AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = Theme.Accent,
+                        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, Parent = b,
+                    }, { Corner(1) })
                     local sweep = 0
                     local function playShine()
                         sweep += 1
@@ -2784,46 +2735,29 @@ function Library:CreateWindow(cfg)
                             if sweep == my then shine.Position = UDim2.new(-0.5, 0, 0, 0) end
                         end)
                     end
-                    -- Shockwave ring that bursts out of the button on click.
-                    local function ripple()
-                        local w = New("Frame", {
-                            Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                            BackgroundTransparency = 1, ZIndex = 4, Parent = b,
-                        }, { Corner(16), Stroke(Theme.Accent, 0.3) })
-                        local ws = w:FindFirstChildOfClass("UIStroke")
-                        if ws then ws.Thickness = 2 end
-                        Tween(w, 0.5, { Size = UDim2.fromScale(1.3, 2) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                        if ws then Tween(ws, 0.5, { Transparency = 1, Thickness = 3 }, Enum.EasingStyle.Quad) end
-                        task.delay(0.55, function() if w then w:Destroy() end end)
-                    end
                     b.MouseEnter:Connect(function()
                         Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); txt.TextColor3 = Theme.Text
                         Tween(bScale, .25, { Scale = 1.03 }, Enum.EasingStyle.Back)
                         Tween(bStroke, .2, { Transparency = 0.25, Thickness = 1.5 }, Enum.EasingStyle.Quint)
-                        Tween(lead, .25, { BackgroundTransparency = 0, Size = UDim2.new(0, 4, 0.7, 0) }, Enum.EasingStyle.Quint)
-                        Tween(chev, .25, { Position = UDim2.new(1, -22, 0.5, 0), TextTransparency = 0 }, Enum.EasingStyle.Quint)
+                        Tween(underline, .25, { BackgroundTransparency = 0.15, Size = UDim2.new(0.7, 0, 0, 2) }, Enum.EasingStyle.Quint)
                         playShine()
                     end)
                     b.MouseLeave:Connect(function()
                         Tween(b, .15, { BackgroundColor3 = Theme.Button }); txt.TextColor3 = Theme.TextDisabled
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
                         Tween(bStroke, .25, { Transparency = 0.85, Thickness = 1 }, Enum.EasingStyle.Quint)
-                        Tween(lead, .25, { BackgroundTransparency = 0.3, Size = UDim2.new(0, 4, 0.4, 0) }, Enum.EasingStyle.Quint)
-                        Tween(chev, .25, { Position = UDim2.new(1, -30, 0.5, 0), TextTransparency = 0.5 }, Enum.EasingStyle.Quint)
+                        Tween(underline, .25, { BackgroundTransparency = 1, Size = UDim2.new(0.35, 0, 0, 2) }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseButton1Down:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
-                        bScale.Scale = 0.95
+                        bScale.Scale = 0.94
                     end)
                     b.MouseButton1Up:Connect(function()
                         Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
                         Tween(bScale, .4, { Scale = 1.03 }, Enum.EasingStyle.Back)
                         playShine()
                     end)
-                    b.MouseButton1Click:Connect(function()
-                        ripple()
-                        if o.Callback then task.spawn(o.Callback) end
-                    end)
+                    b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)
                     return b
                 end
 
@@ -3231,7 +3165,6 @@ function Library:CreateWindow(cfg)
             function Sub:AddHeader(o)
                 o = o or {}
                 local H = o.Height or 96
-                local myY = fullH
                 local holder = New("Frame", {
                     Size = UDim2.fromOffset(CONTENT_W, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
@@ -3253,16 +3186,7 @@ function Library:CreateWindow(cfg)
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
-                themedGradient({ Rotation = 116, Parent = box }, function()
-                    local a, base = Theme.Accent, Theme.GroupBoxBg
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, base:Lerp(Color3.new(1, 1, 1), 0.15)),
-                        ColorSequenceKeypoint.new(0.45, base:Lerp(a, 0.10)),
-                        ColorSequenceKeypoint.new(1.00, base:Lerp(Color3.new(0, 0, 0), 0.42)),
-                    })
-                end)
-                local headScale = New("UIScale", { Scale = 1, Parent = holder })
-                table.insert(flowGroups, { obj = holder, restX = 0, restY = myY, scale = headScale })
+                themedGradient({ Rotation = 0, Parent = box }, panelTint)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3470,7 +3394,6 @@ function Library:CreateWindow(cfg)
                 -- Full-width holder that pushes the (unused) columns below it,
                 -- exactly like AddHeader does. Its width tracks the page so the
                 -- rail flip needs no extra reflow bookkeeping.
-                local myY = fullH
                 local holder = New("Frame", {
                     Size = UDim2.new(1, 0, 0, H), Position = UDim2.fromOffset(0, fullH),
                     BackgroundTransparency = 1, ZIndex = 3, Parent = page,
@@ -3490,16 +3413,7 @@ function Library:CreateWindow(cfg)
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)
-                themedGradient({ Rotation = 116, Parent = box }, function()
-                    local a, base = Theme.Accent, Theme.GroupBoxBg
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0.00, base:Lerp(Color3.new(1, 1, 1), 0.15)),
-                        ColorSequenceKeypoint.new(0.45, base:Lerp(a, 0.10)),
-                        ColorSequenceKeypoint.new(1.00, base:Lerp(Color3.new(0, 0, 0), 0.42)),
-                    })
-                end)
-                local boardScale = New("UIScale", { Scale = 1, Parent = holder })
-                table.insert(flowGroups, { obj = holder, restX = 0, restY = myY, scale = boardScale })
+                themedGradient({ Rotation = 0, Parent = box }, panelTint)
 
                 Label({ Text = string.upper(o.Title or "PLAYER SEARCH"), Font = Theme.FontBold, TextSize = 15,
                     TextColor3 = Theme.Text, TextTransparency = 0.2,

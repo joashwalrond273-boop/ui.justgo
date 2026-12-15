@@ -72,7 +72,7 @@ local Theme = {
     WindowBg      = Color3.fromRGB(10, 4, 6),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
-    TextSize      = 21,
+    TextSize      = 19,
 }
 
 -- Selectable themes. "Crimson" is the default look the menu ships with.
@@ -1033,7 +1033,7 @@ function Library:CreateWindow(cfg)
     -- The content sits on its own sheet of liquid glass (the rail has its own).
     local menuBg = New("Frame", {
         Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.28, BorderSizePixel = 0, Parent = main,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = main,
     }, { Corner(CORNER) })
     local menuStroke = New("UIStroke", {
         Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
@@ -2209,7 +2209,7 @@ function Library:CreateWindow(cfg)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.24, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
@@ -3185,7 +3185,7 @@ function Library:CreateWindow(cfg)
                 local headStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.24, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
@@ -3412,7 +3412,7 @@ function Library:CreateWindow(cfg)
                 local boardStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.24, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.06, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)

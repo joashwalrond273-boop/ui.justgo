@@ -1279,7 +1279,7 @@ function Library:CreateWindow(cfg)
     -- Search bar for the current tab (bigger, with a breathing glow)
     local searchStroke = Stroke()
     local searchFrame = New("Frame", {
-        Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12),
+        Size = UDim2.fromOffset(270, 42), Position = UDim2.fromOffset(WIDTH - 334, 12),
         BackgroundColor3 = Theme.FrameInactive, Parent = main,
     }, { Corner(28), searchStroke })
     New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
@@ -1579,7 +1579,7 @@ function Library:CreateWindow(cfg)
         rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y) },
         title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12) }, titleText = 25,
         tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12) }, tabTitleText = 22,
-        search   = { Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12) },
+        search   = { Size = UDim2.fromOffset(270, 42), Position = UDim2.fromOffset(WIDTH - 334, 12) },
         sub      = { Size = UDim2.fromOffset(CONTENT_W, 26),  Position = UDim2.fromOffset(CONTENT_X, 74) },
         page     = { Size = UDim2.fromOffset(CONTENT_W, 377), Position = UDim2.fromOffset(CONTENT_X, 108) },
         panel    = { Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0) },
@@ -1656,9 +1656,9 @@ function Library:CreateWindow(cfg)
         end
         dragArea.InputBegan:Connect(begin)
 
-        -- Move handle sitting just to the right of the search bar (drag here to move the script)
+        -- Move handle sitting just to the left of the search bar (drag here to move the script)
         local moveHandle = New("TextButton", {
-            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 56, 12),
+            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 384, 12),
             BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = main,
         }, { Corner(14), Stroke() })
         local moveGlyph = New("Frame", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1686,11 +1686,22 @@ function Library:CreateWindow(cfg)
         end
     end)
 
+    -- Default resting spot for the floating menu button: just to the LEFT of the
+    -- tab rail, roughly level with the first (Main) tab, so on first load it hugs
+    -- the left edge of the tab list. It is only the starting position -- the
+    -- button stays draggable afterwards. Computed inline so it adds no locals.
     local toggleBtn = New("TextButton", {
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 100, 0, 110),
+        Position = (function()
+            local cam = workspace.CurrentCamera
+            local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+            local s = math.clamp(math.min((vp.X - 24) / WIDTH, (vp.Y - 24) / HEIGHT), 0.4, 1)
+            local rl = (vp.X - WIDTH * s) / 2 + RAIL_X * s
+            local rt = (vp.Y - HEIGHT * s) / 2 + RAIL_Y * s
+            return UDim2.fromOffset(math.max(28, rl - 33), math.max(28, rt + 36))
+        end)(),
         BackgroundColor3 = Theme.Button,
         AutoButtonColor = false,
         Text = "",
@@ -2212,7 +2223,7 @@ function Library:CreateWindow(cfg)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.34, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
@@ -3188,7 +3199,7 @@ function Library:CreateWindow(cfg)
                 local headStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.34, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
@@ -3331,19 +3342,6 @@ function Library:CreateWindow(cfg)
                 -- When a lifeline is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
                 local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
-                -- A short accent tick marks the start of the identity block.
-                local nameBar = New("Frame", {
-                    Size = UDim2.fromOffset(3, 34), Position = UDim2.fromOffset(textX - 9, pad + 5),
-                    BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 4, Parent = box,
-                }, { Corner(100) })
-                themedGradient({ Rotation = 90, Parent = nameBar }, function()
-                    local a = Theme.Accent
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.55)),
-                        ColorSequenceKeypoint.new(0.55, a),
-                        ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.35)),
-                    })
-                end)
                 local nameLbl = Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
                     TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
@@ -3447,7 +3445,7 @@ function Library:CreateWindow(cfg)
                 local boardStroke = Stroke()
                 local box = New("Frame", {
                     Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.34, BorderSizePixel = 0, Parent = holder,
+                    BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)

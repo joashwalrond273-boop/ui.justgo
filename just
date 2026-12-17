@@ -1657,9 +1657,10 @@ function Library:CreateWindow(cfg)
         end
         dragArea.InputBegan:Connect(begin)
 
-        -- Move handle sitting just to the left of the search bar (drag here to move the script)
+        -- Move handle sitting just to the right of the search bar, tucked into the
+        -- top-right corner (drag here to move the script).
         local moveHandle = New("TextButton", {
-            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 384, 12),
+            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 58, 12),
             BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = main,
         }, { Corner(14), Stroke() })
         local moveGlyph = New("Frame", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1928,21 +1929,21 @@ function Library:CreateWindow(cfg)
             end)
         end
 
-        -- The tab symbol is a disc of liquid glass: a highly translucent accent
-        -- sheet under a bright top light, with a crisp hairline rim. The old
-        -- diagonal accent ramp ran brightest down one edge (it read as a stray
-        -- line beside the icon) -- that is gone.
+        -- The tab symbol is a rectangular pane of liquid glass: a highly
+        -- translucent accent sheet under a bright top light, with a crisp
+        -- hairline rim. (The stray diagonal accent ramp that used to run
+        -- brightest down one edge is gone.)
         local btn = New("TextButton", {
-            Size = UDim2.fromOffset(54, 54), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
+            Size = UDim2.fromOffset(46, 46), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
-        }, { Corner(100) })
-        table.insert(railItems, { obj = btn, h = 54 })
+        }, { Corner(14) })
+        table.insert(railItems, { obj = btn, h = 46 })
         layoutRail()
         -- Active glass fill that swells in once the tab is selected.
         local btnFill = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             BorderSizePixel = 0, ZIndex = 0, Parent = btn,
-        }, { Corner(100) })
+        }, { Corner(14) })
         themedGradient({ Rotation = 90, Parent = btnFill }, function()
             return ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.22)),
@@ -1953,7 +1954,7 @@ function Library:CreateWindow(cfg)
         New("Frame", {
             Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
             BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = btn,
-        }, { Corner(100), New("UIGradient", { Rotation = 90,
+        }, { Corner(14), New("UIGradient", { Rotation = 90,
             Transparency = NumberSequence.new({
                 NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
             }) }) })
@@ -1963,7 +1964,7 @@ function Library:CreateWindow(cfg)
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 26, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
+        local iconLbl = Icon(icon or "", 22, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
         -- Liquid droplet shockwave: a pair of soft rims bloom out of the disc and
         -- melt into the rail when the tab is picked.
         local function tabRipple()
@@ -1971,7 +1972,7 @@ function Library:CreateWindow(cfg)
                 local w = New("Frame", {
                     Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                     BackgroundTransparency = 1, ZIndex = 1, Parent = btn,
-                }, { Corner(100), Stroke(Theme.Accent, 0.15 + i * 0.2) })
+                }, { Corner(14), Stroke(Theme.Accent, 0.15 + i * 0.2) })
                 local ws = w:FindFirstChildOfClass("UIStroke")
                 if ws then ws.Thickness = 1.5 end
                 task.delay((i - 1) * 0.12, function()
@@ -1986,8 +1987,8 @@ function Library:CreateWindow(cfg)
         -- then settles at a size that keeps the active tab visibly larger than
         -- the rest, so the selected tab reads at a glance.
         local function tabPunch()
-            Tween(btnScale, 0.18, { Scale = 1.34 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            task.delay(0.18, function() Tween(btnScale, 0.34, { Scale = 1.12 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
+            Tween(btnScale, 0.18, { Scale = 1.42 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            task.delay(0.18, function() Tween(btnScale, 0.34, { Scale = 1.14 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
         end
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then

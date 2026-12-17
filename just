@@ -2733,34 +2733,22 @@ function Library:CreateWindow(cfg)
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
                     local r = row(28, o.Name)
-                    local bCorner = Corner(16)
-                    -- Liquid glass pane: a highly translucent accent sheet with a
-                    -- bright top light and a crisp hairline border. The old diagonal
-                    -- accent ramp ran brightest down one edge, which read as a stray
-                    -- line on the side of the button -- that is gone now (the left
-                    -- accent bar that used to sit here is gone too).
                     local b = New("TextButton", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.72,
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.45,
                         AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
-                    }, { bCorner })
+                    }, { Corner(12) })
+                    -- Glass body: a soft top-to-bottom tint so the button reads as
+                    -- a curved pane rather than a flat fill.
                     themedGradient({ Rotation = 90, Parent = b }, function()
                         return ColorSequence.new({
-                            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.18)),
-                            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.4)),
+                            ColorSequenceKeypoint.new(0, Theme.Button:Lerp(Color3.new(1, 1, 1), 0.12)),
+                            ColorSequenceKeypoint.new(1, Theme.Button:Lerp(Color3.new(0, 0, 0), 0.26)),
                         })
                     end)
-                    -- Bright top light so the pane reads as curved glass.
-                    local topLight = New("Frame", {
-                        Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-                        BorderSizePixel = 0, ZIndex = 1, Parent = b,
-                    }, { Corner(16) })
-                    New("UIGradient", { Rotation = 90, Parent = topLight,
-                        Transparency = NumberSequence.new({
-                            NumberSequenceKeypoint.new(0, 0.68), NumberSequenceKeypoint.new(1, 1),
-                        }) })
+                    glassSheen(b, 12, 115)
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
-                    local bStroke = Stroke(Theme.Border, 0.45)
-                    bStroke.Thickness = 1
+                    -- Accent border that lights up (and thickens) while hovered.
+                    local bStroke = Stroke(Theme.Accent, 0.85)
                     bStroke.Parent = b
                     -- Soft highlight band that sweeps across the button on hover / press.
                     local shine = New("Frame", {
@@ -2771,15 +2759,15 @@ function Library:CreateWindow(cfg)
                         Rotation = 12,
                         Transparency = NumberSequence.new({
                             NumberSequenceKeypoint.new(0.0, 1),
-                            NumberSequenceKeypoint.new(0.5, 0.35),
+                            NumberSequenceKeypoint.new(0.5, 0.4),
                             NumberSequenceKeypoint.new(1.0, 1),
                         }),
                         Parent = shine,
                     })
                     -- Text sits above the shine so the sweep never hides the label.
                     local txt = New("TextLabel", {
-                        Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1,
-                        Text = string.upper(o.Name), Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
+                        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, Text = o.Name,
+                        Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
                         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = b,
                     })
                     local sweep = 0
@@ -2793,23 +2781,23 @@ function Library:CreateWindow(cfg)
                         end)
                     end
                     b.MouseEnter:Connect(function()
-                        Tween(b, .15, { BackgroundTransparency = 0.45 }); txt.TextColor3 = Color3.new(1, 1, 1)
-                        Tween(bScale, .25, { Scale = 1.035 }, Enum.EasingStyle.Back)
-                        Tween(bStroke, .2, { Color = Theme.Accent, Transparency = 0.25, Thickness = 1.5 }, Enum.EasingStyle.Quint)
+                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.30 }); txt.TextColor3 = Theme.Text
+                        Tween(bScale, .25, { Scale = 1.03 }, Enum.EasingStyle.Back)
+                        Tween(bStroke, .2, { Transparency = 0.2, Thickness = 1.5 }, Enum.EasingStyle.Quint)
                         playShine()
                     end)
                     b.MouseLeave:Connect(function()
-                        Tween(b, .15, { BackgroundTransparency = 0.72 }); txt.TextColor3 = Theme.Text
+                        Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.45 }); txt.TextColor3 = Theme.TextDisabled
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-                        Tween(bStroke, .25, { Color = Theme.Border, Transparency = 0.45, Thickness = 1 }, Enum.EasingStyle.Quint)
+                        Tween(bStroke, .25, { Transparency = 0.85, Thickness = 1 }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseButton1Down:Connect(function()
-                        Tween(b, .1, { BackgroundTransparency = 0.3 })
-                        bScale.Scale = 0.97
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive, BackgroundTransparency = 0.18 })
+                        bScale.Scale = 0.96
                     end)
                     b.MouseButton1Up:Connect(function()
-                        Tween(b, .1, { BackgroundTransparency = 0.45 })
-                        Tween(bScale, .4, { Scale = 1.035 }, Enum.EasingStyle.Back)
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.30 })
+                        Tween(bScale, .4, { Scale = 1.03 }, Enum.EasingStyle.Back)
                         playShine()
                     end)
                     b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)

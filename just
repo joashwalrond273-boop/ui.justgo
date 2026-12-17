@@ -3618,7 +3618,7 @@ function Library:CreateWindow(cfg)
                 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
                 -- ---------- spectate ----------
-                local specTarget, specFollow
+                local specTarget, specFollow, specFreezeConn
                 local spectate, stopSpectate, showHUD, hideHUD
 
                 local function waitHumanoid(plr, timeout)
@@ -3632,6 +3632,31 @@ function Library:CreateWindow(cfg)
                     return nil
                 end
 
+                -- While spectating, the camera leaves our own character behind.
+                -- Roblox can stop locally simulating a character the camera is no
+                -- longer near, so it drops straight through platforms -- parking it
+                -- (zero its velocity and anchor every part) keeps it standing where
+                -- it was, and everything is restored the moment spectating stops.
+                local frozenParts = {}
+                local function freezeLocal()
+                    local char = LocalPlayer.Character
+                    if not char then return end
+                    for _, part in ipairs(char:GetDescendants()) do
+                        if part:IsA("BasePart") and not part.Anchored then
+                            frozenParts[#frozenParts + 1] = part
+                            part.AssemblyLinearVelocity = Vector3.zero
+                            part.AssemblyAngularVelocity = Vector3.zero
+                            part.Anchored = true
+                        end
+                    end
+                end
+                local function unfreezeLocal()
+                    for _, part in ipairs(frozenParts) do
+                        if part and part.Parent then part.Anchored = false end
+                    end
+                    frozenParts = {}
+                end
+
                 -- ---------- spectate HUD (Previous / Next / Stop) ----------
                 -- Floats over the game while a spectate is active and is hidden the
                 -- moment spectating stops. Next / Previous walk the same order the
@@ -3640,38 +3665,38 @@ function Library:CreateWindow(cfg)
                 local hud
                 do
                     hud = New("Frame", {
-                        Name = "PlayerSearchHUD", Size = UDim2.fromOffset(380, 62), AnchorPoint = Vector2.new(0.5, 1),
+                        Name = "PlayerSearchHUD", Size = UDim2.fromOffset(280, 46), AnchorPoint = Vector2.new(0.5, 1),
                         Position = UDim2.new(0.5, 0, 1, -30), BackgroundColor3 = Theme.WindowBg,
                         BackgroundTransparency = 0.08, BorderSizePixel = 0, Visible = false, ZIndex = 100,
                         Parent = Window.Gui,
                     }, { Corner(14), Stroke(Theme.Accent, 0.4) })
                     New("Frame", {
-                        Size = UDim2.new(0, 4, 1, -22), AnchorPoint = Vector2.new(0, 0.5),
-                        Position = UDim2.new(0, 11, 0.5, 0), BackgroundColor3 = Theme.Accent,
+                        Size = UDim2.new(0, 3, 1, -16), AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 9, 0.5, 0), BackgroundColor3 = Theme.Accent,
                         BorderSizePixel = 0, ZIndex = 101, Parent = hud,
                     }, { Corner(100) })
-                    Label({ Text = "SPECTATING", Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
-                        Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(25, 12),
+                    Label({ Text = "SPECTATING", Font = Theme.Font, TextSize = 9, TextColor3 = Theme.TextDisabled,
+                        Size = UDim2.new(1, -170, 0, 11), Position = UDim2.fromOffset(18, 9),
                         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 101, Parent = hud })
-                    local who = Label({ Text = "-", Font = Theme.FontBold, TextSize = 16, TextColor3 = Theme.Text,
-                        Size = UDim2.new(1, -200, 0, 22), Position = UDim2.fromOffset(25, 27),
+                    local who = Label({ Text = "-", Font = Theme.FontBold, TextSize = 13, TextColor3 = Theme.Text,
+                        Size = UDim2.new(1, -170, 0, 16), Position = UDim2.fromOffset(18, 21),
                         TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
                         ZIndex = 101, Parent = hud })
 
                     local function hudButton(rightOffset, labelText)
                         local b = New("TextButton", {
-                            Size = UDim2.fromOffset(54, 38), AnchorPoint = Vector2.new(1, 0.5),
+                            Size = UDim2.fromOffset(44, 28), AnchorPoint = Vector2.new(1, 0.5),
                             Position = UDim2.new(1, -rightOffset, 0.5, 0), BackgroundColor3 = Theme.Button,
                             BackgroundTransparency = 0.1, AutoButtonColor = false, Text = labelText,
-                            Font = Theme.FontBold, TextSize = 14, TextColor3 = Theme.Text, ZIndex = 101, Parent = hud,
+                            Font = Theme.FontBold, TextSize = 11, TextColor3 = Theme.Text, ZIndex = 101, Parent = hud,
                         }, { Corner(100), Stroke(Theme.Border, 0.85) })
                         b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
                         b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
                         return b
                     end
-                    local stopBtn = hudButton(12, "Stop"); stopBtn.TextColor3 = Theme.Accent
-                    local nextBtn = hudButton(12 + 54 + 6, "Next")
-                    local prevBtn = hudButton(12 + (54 + 6) * 2, "Prev")
+                    local stopBtn = hudButton(10, "Stop"); stopBtn.TextColor3 = Theme.Accent
+                    local nextBtn = hudButton(10 + 44 + 5, "Next")
+                    local prevBtn = hudButton(10 + (44 + 5) * 2, "Prev")
 
                     local function bindHud(btn, fn)
                         btn.InputBegan:Connect(function(inp)
@@ -3721,6 +3746,8 @@ function Library:CreateWindow(cfg)
                 stopSpectate = function(silent)
                     specTarget = nil
                     if specFollow then specFollow:Disconnect(); specFollow = nil end
+                    if specFreezeConn then specFreezeConn:Disconnect(); specFreezeConn = nil end
+                    unfreezeLocal()
                     local cam = workspace.CurrentCamera
                     if cam then
                         local char = LocalPlayer.Character
@@ -3746,6 +3773,14 @@ function Library:CreateWindow(cfg)
                     cam.CameraSubject = hum
                     specTarget = plr
                     showHUD(plr)
+                    freezeLocal()
+                    if specFreezeConn then specFreezeConn:Disconnect() end
+                    specFreezeConn = LocalPlayer.CharacterAdded:Connect(function()
+                        -- Respawned mid-spectate: park the fresh character as well so
+                        -- it does not drop through the map while we are still watching.
+                        task.wait(0.2)
+                        if specTarget then freezeLocal() end
+                    end)
                     notify("Spectating " .. plr.Name .. ".", "Spectate")
                     if specFollow then specFollow:Disconnect() end
                     specFollow = RunService.Heartbeat:Connect(function()

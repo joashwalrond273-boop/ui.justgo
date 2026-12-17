@@ -1977,8 +1977,8 @@ function Library:CreateWindow(cfg)
                 if ws then ws.Thickness = 1.5 end
                 task.delay((i - 1) * 0.12, function()
                     if not w or not w.Parent then return end
-                    Tween(w, 0.65, { Size = UDim2.fromScale(1.55 + i * 0.35, 1.55 + i * 0.35) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                    if ws then Tween(ws, 0.65, { Transparency = 1, Thickness = 3 }, Enum.EasingStyle.Quad) end
+                    Tween(w, 0.5, { Size = UDim2.fromScale(1.16 + i * 0.1, 1.16 + i * 0.1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                    if ws then Tween(ws, 0.5, { Transparency = 1, Thickness = 2 }, Enum.EasingStyle.Quad) end
                 end)
                 task.delay((i - 1) * 0.12 + 0.7, function() if w then w:Destroy() end end)
             end
@@ -1987,12 +1987,12 @@ function Library:CreateWindow(cfg)
         -- then settles at a size that keeps the active tab visibly larger than
         -- the rest, so the selected tab reads at a glance.
         local function tabPunch()
-            Tween(btnScale, 0.18, { Scale = 1.42 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            task.delay(0.18, function() Tween(btnScale, 0.34, { Scale = 1.14 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
+            Tween(btnScale, 0.16, { Scale = 1.18 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            task.delay(0.16, function() Tween(btnScale, 0.3, { Scale = 1.06 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
         end
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then
-                Tween(btnScale, .25, { Scale = 1.08 }, Enum.EasingStyle.Back)
+                Tween(btnScale, .25, { Scale = 1.04 }, Enum.EasingStyle.Back)
                 Tween(btn, .2, { BackgroundTransparency = 0.74 }, Enum.EasingStyle.Quint)
             end
         end)

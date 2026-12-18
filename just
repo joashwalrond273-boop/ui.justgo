@@ -1205,6 +1205,16 @@ function Library:CreateWindow(cfg)
         end
     end)
 
+    -- Travels the edge-lightning band around every themed border
+    task.spawn(function()
+        local clock = 0
+        while main.Parent do
+            clock += task.wait(0.03)
+            local rot = (clock * 120) % 360
+            for _, g in ipairs(themeGlows) do g.Rotation = rot end
+        end
+    end)
+
     -- Shows only the tab the user is currently on (in its own bubble)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {

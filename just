@@ -4169,6 +4169,18 @@ local function buildESP(Window, Tab, IconSet)
     local Lighting        = game:GetService("Lighting")
     local TeleportService = game:GetService("TeleportService")
     local HttpService     = game:GetService("HttpService")
+    local GuiService      = game:GetService("GuiService")
+
+    -- The camera measures everything below the top bar (WorldToViewportPoint and
+    -- ViewportSize both start at the top of the viewport), while the Drawing
+    -- overlay starts at the true top-left of the window. Adding that inset back
+    -- keeps every box / tracer / dot glued to the players and lands the crosshair
+    -- dead centre on the screen instead of a top-bar's width off.
+    local function guiInset()
+        local ok, topLeft = pcall(function() return GuiService:GetGuiInset() end)
+        if ok and typeof(topLeft) == "Vector2" then return topLeft end
+        return Vector2.zero
+    end
 
     -- Callbacks stay inert until the whole UI exists; the element
     -- constructors fire Set() (and therefore Callback) while building.
@@ -4508,6 +4520,7 @@ local function buildESP(Window, Tab, IconSet)
         local cam = workspace.CurrentCamera
         if not cam then return end
         local viewport = cam.ViewportSize
+        local inset = guiInset()
         local myRoot = getRootPart()
         local myPos = myRoot and myRoot.Position
         local maxDist = flagVal("esp_maxdist") or 500
@@ -4527,10 +4540,11 @@ local function buildESP(Window, Tab, IconSet)
                     local inRange = (not myPos) or (myPos - entry.root.Position).Magnitude <= maxDist
                     local head = entry.character and entry.character:FindFirstChild("Head")
                     local hum = entry.hum
-                    local rootScreen, onScreen = cam:WorldToViewportPoint(entry.root.Position)
+                    local rootView, onScreen = cam:WorldToViewportPoint(entry.root.Position)
+                    local rootScreen = Vector2.new(rootView.X + inset.X, rootView.Y + inset.Y)
                     if inRange and onScreen and head then
-                        local topY = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)).Y
-                        local legY = cam:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0)).Y
+                        local topY = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)).Y + inset.Y
+                        local legY = cam:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0)).Y + inset.Y
                         local height = math.abs(topY - legY)
                         local width = height * 0.6
                         local leftX = rootScreen.X - width / 2
@@ -4587,8 +4601,8 @@ local function buildESP(Window, Tab, IconSet)
                                     local pa, oa = cam:WorldToViewportPoint(a.Position)
                                     local pb, ob = cam:WorldToViewportPoint(b.Position)
                                     if oa and ob then
-                                        line.From = Vector2.new(pa.X, pa.Y)
-                                        line.To = Vector2.new(pb.X, pb.Y)
+                                        line.From = Vector2.new(pa.X + inset.X, pa.Y + inset.Y)
+                                        line.To = Vector2.new(pb.X + inset.X, pb.Y + inset.Y)
                                         line.Color = skeletonColor
                                         line.Thickness = thick
                                         line.Visible = true
@@ -4609,7 +4623,7 @@ local function buildESP(Window, Tab, IconSet)
                             if not entry.tracer then entry.tracer = newLine(tracerColor) end
                             local tr = entry.tracer
                             if tr then
-                                tr.From = Vector2.new(viewport.X / 2, viewport.Y)
+                                tr.From = Vector2.new(viewport.X / 2 + inset.X, viewport.Y + inset.Y)
                                 tr.To = Vector2.new(rootScreen.X, rootScreen.Y)
                                 tr.Color = tracerColor
                                 tr.Thickness = thick
@@ -4972,7 +4986,8 @@ local function buildESP(Window, Tab, IconSet)
             return
         end
         local vp = cam.ViewportSize
-        local cx, cy = vp.X / 2, vp.Y / 2
+        local inset = guiInset()
+        local cx, cy = vp.X / 2 + inset.X, vp.Y / 2 + inset.Y
         local style = flagVal("esp_cross_style") or "Cross"
         local color = flagColor("esp_cross_col", Color3.fromRGB(255, 255, 255))
         local size  = math.max(1, flagVal("esp_cross_size") or 8)

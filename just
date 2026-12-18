@@ -1093,21 +1093,6 @@ function Library:CreateWindow(cfg)
         })
     end
 
-    -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
-    do
-        local menuCorner = menuBg:FindFirstChildOfClass("UICorner")
-        if menuCorner then
-            task.spawn(function()
-                local t = 0
-                while menuBg.Parent do
-                    t += task.wait(0.04)
-                    local w = (math.sin(t * 0.85) + 1) * 0.5
-                    menuCorner.CornerRadius = UDim.new(0, 24 + w * 14)
-                end
-            end)
-        end
-    end
-
     local currentTheme = "Violet"
 
     -- Swap the whole palette live (rebuilds colours on every existing element)
@@ -1182,37 +1167,6 @@ function Library:CreateWindow(cfg)
     makeGlow(tabBubbleStroke)
     glassSheen(tabBubble, 28, 100)
 
-    -- Pulsing glow around the tab bubble
-    task.spawn(function()
-        local clock = 0
-        while tabBubble.Parent do
-            clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.2) + 1) * 0.5
-            tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
-            tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.40 - wave * 0.05
-        end
-    end)
-
-    -- The menus (group boxes) get the same treatment as the tab bubble: a chasing
-    -- light band that also breathes in and out. All borders share one loop, which
-    -- idles while the window is closed so the extra borders cost nothing hidden.
-    task.spawn(function()
-        local clock = 0
-        while main.Parent do
-            clock += task.wait(0.03)
-            if main.Visible then
-                local wave = (math.sin(clock * 2.2) + 1) * 0.5
-                for _, s in ipairs(boxPulses) do
-                    if s.Parent then
-                        s.Transparency = 0.5 + (1 - wave) * 0.35
-                        s.Thickness = 1 + wave * 1.2
-                    end
-                end
-            end
-        end
-    end)
-
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(CONTENT_W, 1), Position = UDim2.fromOffset(CONTENT_X, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
 
@@ -1251,16 +1205,6 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Travels the edge-lightning band around every themed border
-    task.spawn(function()
-        local clock = 0
-        while main.Parent do
-            clock += task.wait(0.03)
-            local rot = (clock * 120) % 360
-            for _, g in ipairs(themeGlows) do g.Rotation = rot end
-        end
-    end)
-
     -- Shows only the tab the user is currently on (in its own bubble)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {
@@ -1292,17 +1236,6 @@ function Library:CreateWindow(cfg)
         Font = Theme.Font, TextSize = 17, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
         TextXAlignment = Enum.TextXAlignment.Left, Parent = searchFrame,
     })
-    task.spawn(function()
-        local clock = 0
-        while searchFrame.Parent do
-            clock += task.wait(0.03)
-            if not searchInput:IsFocused() then
-                local wave = (math.sin(clock * 2.4) + 1) * 0.5
-                searchStroke.Transparency = 0.55 + (1 - wave) * 0.4
-                searchStroke.Thickness = 1 + wave * 1.5
-            end
-        end
-    end)
     searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }, Enum.EasingStyle.Quint) end)
     searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end end)
     searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
@@ -1430,26 +1363,6 @@ function Library:CreateWindow(cfg)
             end
         end
     end
-
-    -- Live pulsing-ring animation for the circular tab buttons
-    task.spawn(function()
-        local clock = 0
-        while tabList.Parent do
-            clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.6) + 1) * 0.5
-            for _, t in ipairs(Window.Tabs) do
-                if t.Ring then
-                    if Window.CurrentTab == t then
-                        t.Ring.Transparency = 0.1 + (1 - wave) * 0.5
-                        t.Ring.Thickness = 1.5 + wave * 1.5
-                    else
-                        t.Ring.Transparency = 0.75 + wave * 0.15
-                        t.Ring.Thickness = 1.5
-                    end
-                end
-            end
-        end
-    end)
 
     -- "Hacker" theme only: scramble the text (and tab icons) every 5 seconds
     local function binaryLike(s)
@@ -1965,30 +1878,13 @@ function Library:CreateWindow(cfg)
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
         local iconLbl = Icon(icon or "", 22, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
-        -- Liquid droplet shockwave: a pair of soft rims bloom out of the disc and
-        -- melt into the rail when the tab is picked.
-        local function tabRipple()
-            for i = 1, 2 do
-                local w = New("Frame", {
-                    Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                    BackgroundTransparency = 1, ZIndex = 1, Parent = btn,
-                }, { Corner(14), Stroke(Theme.Accent, 0.15 + i * 0.2) })
-                local ws = w:FindFirstChildOfClass("UIStroke")
-                if ws then ws.Thickness = 1.5 end
-                task.delay((i - 1) * 0.12, function()
-                    if not w or not w.Parent then return end
-                    Tween(w, 0.5, { Size = UDim2.fromScale(1.16 + i * 0.1, 1.16 + i * 0.1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                    if ws then Tween(ws, 0.5, { Transparency = 1, Thickness = 2 }, Enum.EasingStyle.Quad) end
-                end)
-                task.delay((i - 1) * 0.12 + 0.7, function() if w then w:Destroy() end end)
-            end
-        end
-        -- Springy scale punch so picking a tab feels tactile: it pops up big
-        -- then settles at a size that keeps the active tab visibly larger than
-        -- the rest, so the selected tab reads at a glance.
+        -- Single tactile pulse when a tab is picked: it scales up once and settles
+        -- slightly larger than the rest, so the active tab reads at a glance.
         local function tabPunch()
-            Tween(btnScale, 0.16, { Scale = 1.18 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            task.delay(0.16, function() Tween(btnScale, 0.3, { Scale = 1.06 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
+            Tween(btnScale, 0.13, { Scale = 1.13 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            task.delay(0.13, function()
+                if btn.Parent then Tween(btnScale, 0.24, { Scale = 1.06 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out) end
+            end)
         end
         btn.MouseEnter:Connect(function()
             if Window.CurrentTab ~= Tab then
@@ -2102,7 +1998,6 @@ function Library:CreateWindow(cfg)
             btn.BackgroundTransparency = 0.55
             Tween(btnFill, .3, { BackgroundTransparency = 0.18 }, Enum.EasingStyle.Quint)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            tabRipple()
             tabPunch()
             tabTitle.TextTransparency = 1
             tabTitle.Text = Tab.Name
@@ -2209,28 +2104,6 @@ function Library:CreateWindow(cfg)
                     }
                 end
 
-                -- Bright dot that rides the trace.
-                local head = New("Frame", {
-                    Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5),
-                    BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = screen,
-                }, { Corner(100), Stroke(Theme.Accent, 0.1) })
-
-                -- Sweep the highlight left-to-right and let it loop.
-                task.spawn(function()
-                    local clock, speed = 0, opts.Speed or 3.2
-                    while screen.Parent do
-                        clock += task.wait(0.03)
-                        local accent = Theme.Accent
-                        local headX = (clock / speed) % 1
-                        for _, s in ipairs(segs) do
-                            local d = (headX - s.t) % 1
-                            local k = (d < 0.22) and (1 - d / 0.22) or 0
-                            s.obj.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), k * 0.5)
-                            s.obj.BackgroundTransparency = 0.8 - k * 0.65
-                        end
-                        head.Position = UDim2.fromOffset(PX + headX * usable, midY - sample(headX * BEATS) * amp)
-                    end
-                end)
             end
 
             -- Builds the whole element set (checkbox/slider/...) inside an already
@@ -3333,18 +3206,6 @@ function Library:CreateWindow(cfg)
                 end)
 
                 task.spawn(function()
-                    local rot, clock = 0, 0
-                    while avBubble.Parent do
-                        avRing.Rotation = rot
-                        rot = (rot + 2.6) % 360
-                        clock += task.wait(0.03)
-                        -- Gentle breathing so the ring feels alive.
-                        local wave = (math.sin(clock * 2.4) + 1) * 0.5
-                        avStroke.Transparency = 0.15 + wave * 0.25
-                        avStroke.Thickness = 1.6 + wave * 1.2
-                    end
-                end)
-                task.spawn(function()
                     local ok, img = pcall(function()
                         return Players:GetUserThumbnailAsync(o.UserId or LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
                     end)
@@ -3508,20 +3369,6 @@ function Library:CreateWindow(cfg)
                     PlaceholderText = o.Placeholder or "Search players...", PlaceholderColor3 = Theme.TextDisabled,
                     Parent = searchBar,
                 })
-                -- Same breathing line glow the tab search bar wears up top; it pauses
-                -- while the field is focused so the caret isn't competing with it.
-                task.spawn(function()
-                    local clock = 0
-                    while searchBar.Parent do
-                        clock += task.wait(0.03)
-                        if not input:IsFocused() then
-                            local wave = (math.sin(clock * 2.4) + 1) * 0.5
-                            barStroke.Transparency = 0.55 + (1 - wave) * 0.4
-                            barStroke.Thickness = 1 + wave * 1.5
-                        end
-                    end
-                end)
-
                 -- ---------- roster ----------
                 local listY = 30 + searchH + 10
                 local list = New("ScrollingFrame", {

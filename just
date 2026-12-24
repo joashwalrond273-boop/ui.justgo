@@ -784,7 +784,8 @@ local function buildAnimMenu(Sub)
     if not Sub or not Sub.AddGroup then return end
     Anim.Section = Sub
 
-    local g = Sub:AddGroup("Animation Studio", Icons.avatar, "Right", 0)
+    -- Header-less so the reel sits flush at the top of the panel.
+    local g = Sub:AddGroup(nil, nil, "Right", 0)
 
     g:AddReel({
         Height = 118,
@@ -1096,6 +1097,48 @@ function Library:CreateWindow(cfg)
 
     local currentTheme = "Violet"
 
+    -- ================= Violet star-field backdrop =================
+    -- Paints a panel with a scatter of tiny stars. Every field registers on the
+    -- Window so a theme swap can flip it on/off: the stars only show while the
+    -- Violet theme is active and stay hidden in every other palette.
+    Window.Starfields = {}
+    function Window.makeStarfield(holder, radius, count)
+        local field = New("Frame", {
+            Name = "Starfield", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+            ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 0, Parent = holder,
+        }, { Corner(radius or 14) })
+        local stars = {}
+        count = count or 26
+        for i = 1, count do
+            local sz = (i % 7 == 0) and 3 or ((i % 2 == 0) and 2 or 1)
+            stars[i] = New("Frame", {
+                Size = UDim2.fromOffset(sz, sz),
+                Position = UDim2.fromScale(math.random(), math.random()),
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                BackgroundColor3 = (i % 4 == 0) and Theme.Accent or Color3.new(1, 1, 1),
+                BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 0, Parent = field,
+            }, { Corner(100) })
+        end
+        -- A single twinkle loop per field keeps even big fields cheap, and it only
+        -- spends work while the field is actually on screen.
+        task.spawn(function()
+            while field.Parent do
+                task.wait(1.4)
+                if field.AbsoluteSize.X > 0 then
+                    for _, s in ipairs(stars) do
+                        Tween(s, 1.0, { BackgroundTransparency = 0.1 + math.random() * 0.75 }, Enum.EasingStyle.Sine)
+                    end
+                end
+            end
+        end)
+        field.Visible = (currentTheme == "Violet")
+        table.insert(Window.Starfields, field)
+        return field
+    end
+
+    -- The window backdrop is the first (and largest) field.
+    Window.makeStarfield(menuBg, CORNER, 46)
+
     -- Swap the whole palette live (rebuilds colours on every existing element)
     local function recolorInstance(inst, map)
         if inst:IsA("GuiObject") then
@@ -1154,6 +1197,8 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
+        -- Stars belong to the Violet theme only.
+        for _, f in ipairs(Window.Starfields) do f.Visible = (name == "Violet") end
         -- Violet and Cyberpunk ship with the Sci-Fi font.
         if (name == "Violet" or name == "Cyberpunk") and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
@@ -1261,16 +1306,45 @@ function Library:CreateWindow(cfg)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {
         Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12),
-        BackgroundColor3 = Theme.Button, Parent = main,
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
+        ClipsDescendants = true, Parent = main,
     }, { Corner(28), tabTitleStroke })
-    -- The bubble dissolves into the background as it reaches the search box.
+    -- The bubble dissolves into the background as it reaches the search box, and
+    -- carries a deep accent wash so it reads as a lit sheet of glass.
     local tbFade = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0), NumberSequenceKeypoint.new(1, 1),
     })
-    New("UIGradient", { Transparency = tbFade, Parent = tabTitleBubble })
+    themedGradient({ Transparency = tbFade, Parent = tabTitleBubble }, function()
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.05)),
+            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.6)),
+        })
+    end)
     themedGradient({ Transparency = tbFade, Parent = tabTitleStroke }, accentSolid)
+    -- Leading accent tick that anchors the tab name.
+    New("Frame", {
+        Size = UDim2.new(0, 3, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = tabTitleBubble,
+    }, { Corner(100) })
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(26, 0), Parent = tabTitleBubble })
+    -- A soft light that drifts across the opaque left of the bubble.
+    do
+        local tbShine = New("Frame", {
+            Size = UDim2.fromOffset(56, 42), Position = UDim2.new(0, -56, 0, 0), ZIndex = 0,
+            BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0, Parent = tabTitleBubble,
+        }, { Corner(28), New("UIGradient", { Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }) }) })
+        task.spawn(function()
+            while tabTitleBubble.Parent do
+                tbShine.Position = UDim2.new(0, -56, 0, 0)
+                Tween(tbShine, 1.0, { Position = UDim2.new(0.7, -56, 0, 0) }, Enum.EasingStyle.Quad)
+                task.wait(3.0)
+            end
+        end)
+    end
+    -- Pop the bubble each time a new tab is picked (see Tab:Select).
+    Window.TabTitleScale = New("UIScale", { Scale = 1, Parent = tabTitleBubble })
 
     -- Search bar for the current tab (bigger, with a breathing glow)
     local searchStroke = Stroke()
@@ -1670,9 +1744,13 @@ function Library:CreateWindow(cfg)
     -- tab rail, roughly level with the first (Main) tab, so on first load it hugs
     -- the left edge of the tab list. It is only the starting position -- the
     -- button stays draggable afterwards. Computed inline so it adds no locals.
+    --
+    -- A different direction from the old crown disc: a compact glass squircle
+    -- holding an animated "hamburger" glyph whose three bars fold into an X
+    -- while the menu is open, under a soft accent rim that breathes.
     local toggleBtn = New("TextButton", {
         Name = "MenuToggle",
-        Size = UDim2.fromOffset(50, 50),
+        Size = UDim2.fromOffset(46, 46),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = (function()
             local cam = workspace.CurrentCamera
@@ -1680,49 +1758,53 @@ function Library:CreateWindow(cfg)
             local s = math.clamp(math.min((vp.X - 24) / WIDTH, (vp.Y - 24) / HEIGHT), 0.4, 1)
             local rl = (vp.X - WIDTH * s) / 2 + RAIL_X * s
             local rt = (vp.Y - HEIGHT * s) / 2 + RAIL_Y * s
-            return UDim2.fromOffset(math.max(30, rl - 35), math.max(30, rt + 36))
+            return UDim2.fromOffset(math.max(30, rl - 33), math.max(30, rt + 34))
         end)(),
-        BackgroundColor3 = Theme.Accent,
-        BackgroundTransparency = 0.55,
+        BackgroundColor3 = Theme.Button,
+        BackgroundTransparency = 0.15,
         AutoButtonColor = false,
         Text = "",
         Parent = gui,
-    }, { Corner(100), Stroke(Theme.Accent, 0.12) })
-    -- Accent glass wash so the disc reads as its own lit sheet rather than a
-    -- flat slab, matching the rail's liquid-glass language.
+    }, { Corner(15), Stroke(Theme.Accent, 0.45) })
+    -- Deep accent glass wash so the button reads as its own lit sheet.
     themedGradient({ Rotation = 90, Parent = toggleBtn }, function()
         local a = Theme.Accent
         return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.18)),
-            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.5)),
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(0, 0, 0), 0.30)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.80)),
         })
     end)
-    -- Bright top light across the upper half of the disc.
     New("Frame", {
         Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-        BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
-    }, { Corner(100), New("UIGradient", { Rotation = 90,
-        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) }) }) })
-    glassSheen(toggleBtn, 100, 130)
-    -- Two tiny nodes orbiting the rim so the disc feels alive even at rest.
-    local tbRing = New("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = toggleBtn,
-    })
-    for i = 0, 1 do
-        New("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5 + (i == 0 and 0.42 or -0.42), 0, 0.5, 0),
-            Size = UDim2.fromOffset(4, 4), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = tbRing,
+        BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
+    }, { Corner(15), New("UIGradient", { Rotation = 90,
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }) }) })
+
+    -- Hamburger glyph: three bars that fold into an X while the menu is open.
+    local barW, barH = 20, 3
+    local function mkBar()
+        return New("Frame", {
+            Size = UDim2.fromOffset(barW, barH), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Text,
+            BorderSizePixel = 0, ZIndex = 3, Parent = toggleBtn,
         }, { Corner(100) })
     end
+    local glyphTop, glyphMid, glyphBot = mkBar(), mkBar(), mkBar()
+    glyphTop.Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, -7)
+    glyphBot.Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, 7)
+    local glyphState
+    local function setGlyph(open)
+        if glyphState == open then return end
+        glyphState = open
+        local e = Enum.EasingStyle.Quint
+        Tween(glyphTop, .3, { Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, open and 0 or -7), Rotation = open and 45 or 0 }, e)
+        Tween(glyphBot, .3, { Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, open and 0 or 7), Rotation = open and -45 or 0 }, e)
+        Tween(glyphMid, .25, { BackgroundTransparency = open and 1 or 0, Size = UDim2.fromOffset(open and 4 or barW, barH) }, e)
+    end
     task.spawn(function()
-        while toggleBtn.Parent do
-            local r = tbRing.Rotation
-            Tween(tbRing, 5, { Rotation = r + 180 }, Enum.EasingStyle.Linear)
-            task.wait(5)
-        end
+        while toggleBtn.Parent do setGlyph(menuOpen); task.wait(0.07) end
     end)
-    Icon(Icons.crown, 30, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageTransparency = 0.72, ZIndex = 1, Parent = toggleBtn })
-    Icon(Icons.crown, 22, Theme.Text, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = toggleBtn })
+
     local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
     local tbScale = New("UIScale", { Scale = 1, Parent = toggleBtn })
 
@@ -1731,7 +1813,7 @@ function Library:CreateWindow(cfg)
         Name = "Glow", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Accent,
         BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
-    }, { Corner(100) })
+    }, { Corner(15) })
 
     local function pulse()
         tbGlow.Size = UDim2.fromScale(0.85, 0.85)
@@ -1740,7 +1822,7 @@ function Library:CreateWindow(cfg)
         if tbStroke then
             tbStroke.Transparency = 0.05
             tbStroke.Thickness = 2
-            Tween(tbStroke, 0.55, { Transparency = 0.35, Thickness = 1 }, Enum.EasingStyle.Quint)
+            Tween(tbStroke, 0.55, { Transparency = 0.45, Thickness = 1 }, Enum.EasingStyle.Quint)
         end
     end
     toggleBtn.InputBegan:Connect(function(input)
@@ -1752,15 +1834,15 @@ function Library:CreateWindow(cfg)
     -- Idle breathing animation so the button feels alive
     task.spawn(function()
         while toggleBtn.Parent do
-            Tween(tbScale, 1.3, { Scale = 1.07 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            Tween(tbScale, 1.3, { Scale = 1.05 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
             task.wait(1.3)
             Tween(tbScale, 1.3, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
             task.wait(1.3)
         end
     end)
 
-    toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.32 }, Enum.EasingStyle.Quint) end)
-    toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint) end)
+    toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.02 }, Enum.EasingStyle.Quint) end)
+    toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quint) end)
 
     -- ==== Hold-to-lock ====================================================
     -- Holding the menu button for HOLD_TIME seconds locks the window and the
@@ -2015,10 +2097,11 @@ function Library:CreateWindow(cfg)
             end
         end)
 
-        -- Section bar (the row of sub-tab buttons). It carries a sliding
-        -- highlight that glides to the active section plus a light that keeps
-        -- sweeping across the bar, so switching sections reads as an animation.
-        local subBarStroke = Stroke()
+        -- Section bar (the row of sub-tab buttons): an animated glass segmented
+        -- control. A sheet of liquid glass carries a sliding highlight that glides
+        -- to the active section, a soft accent halo that trails it and a light that
+        -- keeps sweeping, so switching sections reads as one continuous animation.
+        local subBarStroke = Stroke(Theme.Accent, 0.72)
         local subBar = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
@@ -2027,13 +2110,26 @@ function Library:CreateWindow(cfg)
         -- drifting across it, so the section bar reads as the same material.
         themedGradient({ Rotation = 0, Parent = subBar }, panelTint)
         glassSheen(subBar, 13, 118)
+        -- Inner top light so the bar reads as a raised sheet of glass.
+        New("Frame", {
+            Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 0, Parent = subBar,
+        }, { Corner(13), New("UIGradient", { Rotation = 90,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1),
+            }) }) })
         local subScale = New("UIScale", { Scale = 1, Parent = subBar })
+        -- Soft accent halo that trails the sliding highlight.
+        local subPillGlow = New("Frame", {
+            Size = UDim2.new(0, 0, 1, 0), Position = UDim2.new(0, 1, 0, 0),
+            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = subBar,
+        }, { Corner(13) })
         -- Sliding highlight that glides to the active section: a pane of liquid
         -- glass (accent tint under a top light) with a hairline accent rim.
         local subPill = New("Frame", {
             Size = UDim2.new(0, 0, 1, -6), Position = UDim2.new(0, 3, 0, 3),
-            BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 0.05, ZIndex = 0, Parent = subBar,
-        }, { Corner(13), Stroke(Theme.Accent, 0.35) })
+            BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 0.05, ZIndex = 1, Parent = subBar,
+        }, { Corner(13), Stroke(Theme.Accent, 0.25) })
         themedGradient({ Rotation = 90, Parent = subPill }, function()
             return ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.16)),
@@ -2047,13 +2143,14 @@ function Library:CreateWindow(cfg)
             Transparency = NumberSequence.new({
                 NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1),
             }) }) })
+        local subPillScale = New("UIScale", { Scale = 1, Parent = subPill })
         -- Lays the section buttons out; the pill and shine sit outside it.
         local subRow = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = subBar,
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = subBar,
         }, { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
         -- Soft light that sweeps across the whole bar.
         local subShine = New("Frame", {
-            Size = UDim2.fromOffset(72, 26), Position = UDim2.new(0, -72, 0, 0), ZIndex = 2,
+            Size = UDim2.fromOffset(72, 26), Position = UDim2.new(0, -72, 0, 0), ZIndex = 3,
             BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = subBar,
         }, { New("UIGradient", {
             Transparency = NumberSequence.new({
@@ -2071,6 +2168,15 @@ function Library:CreateWindow(cfg)
                 end
             end
         end)
+        -- Gentle breathing on the halo so the active section feels alive.
+        task.spawn(function()
+            while subBar.Parent do
+                Tween(subPillGlow, 1.4, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Sine)
+                task.wait(1.4)
+                Tween(subPillGlow, 1.4, { BackgroundTransparency = 0.78 }, Enum.EasingStyle.Sine)
+                task.wait(1.4)
+            end
+        end)
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring, Tab.Fill = btn, subBar, iconLbl, btnScale, name, ring, btnFill
 
@@ -2081,12 +2187,19 @@ function Library:CreateWindow(cfg)
             for i, s in ipairs(Tab.Subtabs) do
                 if s == Tab.Current then idx = i break end
             end
-            local size = UDim2.new(1 / n, -6, 1, -6)
-            local pos = UDim2.new((idx - 1) / n, 3, 0, 3)
+            local size  = UDim2.new(1 / n, -6, 1, -6)
+            local pos   = UDim2.new((idx - 1) / n, 3, 0, 3)
+            local gsize = UDim2.new(1 / n, 4, 1, 2)
+            local gpos  = UDim2.new((idx - 1) / n, -2, 0, -1)
             if instant then
                 subPill.Size, subPill.Position = size, pos
+                subPillGlow.Size, subPillGlow.Position = gsize, gpos
             else
-                Tween(subPill, .35, { Size = size, Position = pos }, Enum.EasingStyle.Quint)
+                Tween(subPill, .38, { Size = size, Position = pos }, Enum.EasingStyle.Quint)
+                Tween(subPillGlow, .38, { Size = gsize, Position = gpos }, Enum.EasingStyle.Quint)
+                -- Quick pop as the glass pill settles under the new section.
+                subPillScale.Scale = 1.08
+                Tween(subPillScale, .34, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
             end
         end
 
@@ -2122,6 +2235,9 @@ function Library:CreateWindow(cfg)
             tabTitle.TextTransparency = 1
             tabTitle.Text = Tab.Name
             Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
+            -- Pop the title bubble as the new name fades in.
+            Window.TabTitleScale.Scale = 0.9
+            Tween(Window.TabTitleScale, .4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
             layoutSubs()
             if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
             animatePage()
@@ -2272,6 +2388,98 @@ function Library:CreateWindow(cfg)
                 end)
             end
 
+            -- Live FPS / ping history graph. Two rolling sparklines (frames per
+            -- second and round-trip latency) share the panel: every tick appends a
+            -- fresh sample to a rolling window, redraws the polylines and prints the
+            -- current values at the top. This replaces the old cosmetic ECG
+            -- lifeline with a read-out that is actually useful.
+            local function buildStatGraph(screen, w, h, opts)
+                opts = opts or {}
+                local PX = opts.Padding or 8
+                local TOP = 18
+
+                -- Faint plot grid.
+                for gi = 1, 4 do
+                    New("Frame", {
+                        BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.95, BorderSizePixel = 0,
+                        Size = UDim2.new(0, 1, 1, -TOP), Position = UDim2.new(gi / 5, 0, 0, TOP), Parent = screen,
+                    })
+                end
+                for gi = 1, 2 do
+                    New("Frame", {
+                        BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.94, BorderSizePixel = 0,
+                        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, gi / 3 + 0.02, TOP), Parent = screen,
+                    })
+                end
+
+                local N = opts.Points or 40
+                local plotTop = TOP + 2
+                local plotH = math.max(h - plotTop - 8, 10)
+                local span = math.max(w - PX * 2, 10) / (N - 1)
+                local fpsColor, pingColor = Theme.Accent, Theme.Text:Lerp(Theme.Accent, 0.3)
+
+                local function makeSegs(color)
+                    local segs = {}
+                    for i = 1, N - 1 do
+                        segs[i] = New("Frame", {
+                            Size = UDim2.fromOffset(1, 2), AnchorPoint = Vector2.new(0, 0.5),
+                            BackgroundColor3 = color, BackgroundTransparency = 0.12,
+                            BorderSizePixel = 0, ZIndex = 2, Parent = screen,
+                        }, { Corner(100) })
+                    end
+                    return segs
+                end
+                local fpsSegs, pingSegs = makeSegs(fpsColor), makeSegs(pingColor)
+
+                local fpsHist, pingHist = {}, {}
+                for i = 1, N do fpsHist[i], pingHist[i] = 0, 0 end
+
+                local function draw(segs, hist, maxV)
+                    local function pt(i)
+                        local v = math.clamp((hist[i] or 0) / maxV, 0, 1)
+                        return PX + (i - 1) * span, plotTop + plotH - v * plotH
+                    end
+                    for i = 1, N - 1 do
+                        local x0, y0 = pt(i)
+                        local x1, y1 = pt(i + 1)
+                        local dx, dy = x1 - x0, y1 - y0
+                        local seg = segs[i]
+                        seg.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, 2)
+                        seg.Position = UDim2.fromOffset(x0, y0)
+                        seg.Rotation = math.deg(math.atan2(dy, dx))
+                    end
+                end
+
+                local fpsLbl = Label({ Text = "FPS  --", Font = Theme.FontBold, TextSize = 12,
+                    TextColor3 = fpsColor, Size = UDim2.fromOffset(w * 0.5, 14), Position = UDim2.fromOffset(PX, 2),
+                    ZIndex = 3, Parent = screen })
+                local pingLbl = Label({ Text = "-- ms  PING", Font = Theme.FontBold, TextSize = 12,
+                    TextColor3 = pingColor, Size = UDim2.fromOffset(w * 0.5 - PX, 14), Position = UDim2.fromOffset(w * 0.5, 2),
+                    TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3, Parent = screen })
+
+                local Stats = game:GetService("Stats")
+                local frames, last = 0, os.clock()
+                local conn = RunService.RenderStepped:Connect(function() frames += 1 end)
+                task.spawn(function()
+                    while screen.Parent do
+                        task.wait(0.4)
+                        local now = os.clock()
+                        local fps = math.floor(frames / math.max(now - last, 0.001) + 0.5)
+                        frames, last = 0, now
+                        local ping = 0
+                        pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
+                        if ping <= 0 then pcall(function() ping = math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5) end) end
+                        table.remove(fpsHist, 1);  fpsHist[N] = fps
+                        table.remove(pingHist, 1); pingHist[N] = ping
+                        draw(fpsSegs, fpsHist, opts.FpsMax or 240)
+                        draw(pingSegs, pingHist, opts.PingMax or 400)
+                        fpsLbl.Text = "FPS  " .. fps
+                        pingLbl.Text = ping .. " ms  PING"
+                    end
+                    conn:Disconnect()
+                end)
+            end
+
             -- Builds the whole element set (checkbox/slider/...) inside an already
             -- positioned holder. `gw` is the holder's width so titles/labels size right.
             local function buildGroup(holder, gname, gicon, gw)
@@ -2281,12 +2489,10 @@ function Library:CreateWindow(cfg)
                 local headerless = (gname == nil or gname == "")
                 local boxY = headerless and 0 or 24
                 if not headerless then
-                    local tx = 12
-                    if gicon then
-                        Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
-                        tx = 28
-                    end
-                    Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(tx, 0), Parent = holder })
+                    -- Menu names are text-only now: the little leading symbol that
+                    -- used to sit before every group title has been dropped, so the
+                    -- title starts flush at the panel's left padding.
+                    Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(12, 0), Parent = holder })
                 end
                 local boxStroke = Stroke(Theme.Border, 0.78)
                 -- Every menu panel wears the same chasing light band as the tab
@@ -2312,6 +2518,8 @@ function Library:CreateWindow(cfg)
                 box:GetPropertyChangedSignal("Size"):Connect(syncShadow)
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                -- Violet-only: a scatter of stars behind the menu contents.
+                Window.makeStarfield(box, 14, 22)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -2443,26 +2651,50 @@ function Library:CreateWindow(cfg)
                         }, { Corner(8) })
                         buildColorPicker(prev, o.Color, o.ColorFlag, o.ColorCallback, o.ColorAlpha)
                     end
-                    local stroke = Stroke()
+                    -- Glass switch: a rounded track that a liquid accent fill floods
+                    -- when the toggle is on, ringed by an accent halo, with a bright
+                    -- knob that slides across and carries a small state dot.
+                    local trackStroke = Stroke()
                     local sw = New("TextButton", {
-                        Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -38, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(10), stroke })
+                        Size = UDim2.fromOffset(42, 22), Position = UDim2.new(1, -42, 0, 0),
+                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2,
+                        AutoButtonColor = false, Text = "", Parent = r,
+                    }, { Corner(100), trackStroke })
+                    local swFill = New("Frame", {
+                        Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = sw,
+                    }, { Corner(100) })
+                    themedGradient({ Rotation = 0, Parent = swFill }, accentSolid)
+                    New("Frame", {
+                        Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+                        BackgroundTransparency = 0.7, BorderSizePixel = 0, Parent = swFill,
+                    }, { Corner(100), New("UIGradient", { Rotation = 90,
+                        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) }) }) })
+                    -- Accent halo that lights up only while the switch is on.
+                    local swGlow = Stroke(Theme.Accent, 1); swGlow.Thickness = 3
+                    swGlow.Parent = sw
                     local knob = New("Frame", {
-                        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.new(0, 10, 0.5, 0), BackgroundColor3 = Theme.FrameActive, Parent = sw,
-                    }, { Corner(8) })
-                    local knobIcon = Icon(Icons.crown, 10, Theme.TextDisabled, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = knob })
+                        Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.new(0, 12, 0.5, 0), BackgroundColor3 = Theme.Text, BorderSizePixel = 0, Parent = sw,
+                    }, { Corner(100), New("UIGradient", { Rotation = 120,
+                        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.5) }) }) })
+                    local knobDot = New("Frame", {
+                        Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = knob,
+                    }, { Corner(100) })
                     local obj = {}
-                    function obj:Set(v)
+                    function obj:Set(v, silent)
                         state = v
-                        Tween(sw, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
-                        Tween(knob, .3, { Position = UDim2.new(0, v and 28 or 10, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.FrameActive }, Enum.EasingStyle.Back)
-                        Tween(knobIcon, .3, { ImageColor3 = v and Theme.Accent or Theme.TextDisabled }, Enum.EasingStyle.Quint)
-                        Tween(stroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
+                        local e = Enum.EasingStyle.Quint
+                        Tween(swFill, .28, { Size = UDim2.new(v and 1 or 0, 0, 1, 0) }, e)
+                        Tween(knob, .3, { Position = UDim2.new(0, v and 30 or 12, 0.5, 0) }, Enum.EasingStyle.Back)
+                        Tween(knobDot, .25, { BackgroundColor3 = v and Theme.Accent or Theme.TextDisabled,
+                            Size = UDim2.fromOffset(v and 6 or 4, v and 6 or 4) }, e)
+                        Tween(trackStroke, .28, { Color = v and Theme.Accent or Theme.Border,
+                            Transparency = v and 0.4 or Theme.BorderTransparency }, e)
+                        Tween(swGlow, .28, { Transparency = v and 0.25 or 1 }, e)
                         lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
                         flag(o.Flag, v)
-                        if o.Callback then task.spawn(o.Callback, v) end
+                        if not silent and o.Callback then task.spawn(o.Callback, v) end
                     end
                     function obj:Get() return state end
                     sw.MouseButton1Click:Connect(function()
@@ -2470,13 +2702,7 @@ function Library:CreateWindow(cfg)
                         obj:Set(nv)
                         if nv and Window.Notify and o.Notify ~= false then Window:Notify(o.Name, "Enabled") end
                     end)
-                    if state then
-                        sw.BackgroundColor3 = Theme.Accent
-                        knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
-                        knobIcon.ImageColor3 = Theme.Accent
-                        stroke.Color = Theme.Accent; stroke.Transparency = 0.5
-                    end
-                    flag(o.Flag, state)
+                    obj:Set(state, true)
                     reg(o.Flag, obj)
                     return obj
                 end
@@ -3394,6 +3620,8 @@ function Library:CreateWindow(cfg)
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                -- Violet-only star scatter behind the identity header.
+                Window.makeStarfield(box, 16, 26)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3517,9 +3745,10 @@ function Library:CreateWindow(cfg)
 
                 -- Display name (bold/blocky) + @username + game-id bubble.
                 local textX = pad + avSize + 14
-                -- When a lifeline is requested it takes the middle strip, so the
+                -- When the stat graph is requested it takes the middle strip, so the
                 -- name/username block is narrowed to leave room for it.
-                local textW = o.Lifeline and 150 or (CONTENT_W - textX - pcW - 24)
+                local graphOn = o.StatGraph or o.Lifeline
+                local textW = graphOn and 150 or (CONTENT_W - textX - pcW - 24)
                 local nameLbl = Label({ Text = o.DisplayName or LocalPlayer.DisplayName, Font = Theme.FontBold, TextSize = 26,
                     TextColor3 = Theme.Text, Size = UDim2.new(0, textW, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd,
                     Position = UDim2.fromOffset(textX, pad + 2), Parent = box })
@@ -3553,11 +3782,11 @@ function Library:CreateWindow(cfg)
                     TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1),
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
-                -- Optional ECG "heartbeat" lifeline sitting between the identity
+                -- Optional live FPS / ping history graph sitting between the identity
                 -- block and the player-count bubble. Its width spans the leftover
                 -- space, so it grows when the rail is at the top and the page
                 -- widens (rebuilt at the new width on every rail change).
-                if o.Lifeline then
+                if graphOn then
                     local lifeX = textX + textW + 14
                     local lifeStroke = Stroke(Theme.Accent, 0.35)
                     local lifeBubble = New("Frame", {
@@ -3565,17 +3794,17 @@ function Library:CreateWindow(cfg)
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
                     }, { Corner(14), lifeStroke })
                     local function sizeLife(colW)
-                        local lifeW = math.max((colW * 2 + 8) - (lifeX + pad + pcW + 14), 80)
+                        local lifeW = math.max((colW * 2 + 8) - (lifeX + pad + pcW + 14), 90)
                         lifeBubble.Size = UDim2.fromOffset(lifeW, avSize)
-                        -- Rebuild the trace so it fills the new width; the previous
-                        -- screen's sweep loop ends once it is destroyed.
-                        local old = lifeBubble:FindFirstChild("LifeScreen")
+                        -- Rebuild the graph so it fills the new width; the previous
+                        -- screen's sampling loop ends once it is destroyed.
+                        local old = lifeBubble:FindFirstChild("StatGraph")
                         if old then old:Destroy() end
-                        local lifeScreen = New("Frame", {
-                            Name = "LifeScreen", Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
+                        local graph = New("Frame", {
+                            Name = "StatGraph", Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
                             BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
                         })
-                        buildLifeline(lifeScreen, lifeW - 16, avSize - 16, { Padding = 8, Margin = 8, Beats = 2.6 })
+                        buildStatGraph(graph, lifeW - 16, avSize - 16, { Padding = 8, Points = 40 })
                     end
                     sizeLife(COL_W)
                     Sub._headers = Sub._headers or {}

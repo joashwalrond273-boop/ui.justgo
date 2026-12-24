@@ -833,8 +833,9 @@ function Library:CreateWindow(cfg)
     -- CONTENT_X/CONTENT_W the inner strip that headers and columns live in.
     -- RAIL_Y is the gap above (and, being centred, below) the rail sheet, so the
     -- side bar is inset from the top and bottom edges instead of running the full
-    -- height of the window.
-    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 74, HEIGHT - 88, 44
+    -- height of the window. The inset is generous so the tab bar reads short and
+    -- leaves a pocket underneath for the group-swap arrow bubble.
+    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 74, HEIGHT - 128, 64
     local PANEL_X, PANEL_W, PANEL_H = 90, WIDTH - 102, HEIGHT
     local CONTENT_X = PANEL_X + 14
     local CONTENT_W = PANEL_W - 28
@@ -881,12 +882,12 @@ function Library:CreateWindow(cfg)
             uiScale.Scale = effScale() * 0.86
             -- Rise into place from a little below, keeping the user's drag position.
             local home = main.Position
-            main.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 46)
+            main.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 56)
             -- Long, gently decelerating tweens so the menu eases in smoothly
             -- instead of snapping; the scale settles last on a soft ease-out.
-            Tween(main, .7, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-            Tween(main, .7, { Position = home }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-            Tween(uiScale, .7, { Scale = effScale() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out).Completed:Connect(function()
+            Tween(main, 1.0, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+            Tween(main, 1.0, { Position = home }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            Tween(uiScale, 1.0, { Scale = effScale() }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out).Completed:Connect(function()
                 menuAnimating = false
             end)
         else
@@ -895,8 +896,8 @@ function Library:CreateWindow(cfg)
             for obj in pairs(openDropdowns) do
                 if obj.IsOpen and obj:IsOpen() then obj:Close() end
             end
-            Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(uiScale, .34, { Scale = effScale() * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
+            Tween(main, .42, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(uiScale, .5, { Scale = effScale() * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
                 if not menuOpen then main.Visible = false; main.GroupTransparency = 0 end
                 menuAnimating = false
             end)
@@ -1172,21 +1173,62 @@ function Library:CreateWindow(cfg)
 
     local title = cfg.Title or "URIEL"
 
-    -- Title inside a bubble (top-left); the profile picture now lives in the tab column
-    local titleStroke = Stroke(Theme.Accent, 0.55)
+    -- Title wordmark (top-left). A soft accent halo glows behind the pill, the
+    -- pill itself is a deep accent wash with a highlight that drifts across it,
+    -- and the wordmark carries a white -> accent gradient topped by a crown.
+    local titleHalo = New("Frame", {
+        Size = UDim2.fromOffset(138, 50), Position = UDim2.fromOffset(CONTENT_X - 4, 8),
+        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = main,
+    }, { Corner(30) })
+    local titleStroke = Stroke(Theme.Accent, 0.5)
     local bubble = New("Frame", {
         Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12),
-        BackgroundColor3 = Theme.Button, Parent = main,
+        BackgroundColor3 = Theme.Button, BorderSizePixel = 0, Parent = main,
     }, { Corner(28), titleStroke })
-    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 25, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(36, 0), Parent = bubble })
-    New("UIStroke", { Color = Theme.Accent, Transparency = 0.35, Thickness = 1, Parent = titleLabel })
+    makeGlow(titleStroke)
+    -- Deep accent wash so the pill reads as its own lit sheet of glass.
+    themedGradient({ Rotation = 90, Parent = bubble }, function()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(0, 0, 0), 0.52)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.86)),
+        })
+    end)
+    -- Sheen band that periodically drifts across the pill.
+    local sheenClip = New("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, Parent = bubble,
+    }, { Corner(28) })
+    local sheenBar = New("Frame", {
+        Size = UDim2.fromOffset(26, 96), Position = UDim2.fromOffset(-40, -26), Rotation = 18,
+        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.75, BorderSizePixel = 0, Parent = sheenClip,
+    }, { Corner(100) })
+    task.spawn(function()
+        while bubble.Parent do
+            sheenBar.Position = UDim2.fromOffset(-40, -26)
+            Tween(sheenBar, 0.9, { Position = UDim2.fromOffset(150, -26) }, Enum.EasingStyle.Quad)
+            task.wait(3.2)
+        end
+    end)
+    -- Crown with a faint double-image glow behind it.
+    Icon(Icons.crown, 28, Theme.Accent, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), ImageTransparency = 0.78, Parent = bubble })
     local titleCrown = Icon(Icons.crown, 19, Theme.Accent, {
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 13, 0.5, 0), Parent = bubble })
+    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 25, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(36, -1), Parent = bubble })
+    themedGradient({ Rotation = 0, Parent = titleLabel }, function()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
+            ColorSequenceKeypoint.new(0.55, a:Lerp(Color3.new(1, 1, 1), 0.5)),
+            ColorSequenceKeypoint.new(1.0, a),
+        })
+    end)
+    New("UIStroke", { Color = Theme.WindowBg, Transparency = 0.3, Thickness = 1.5, Parent = titleLabel })
 
     -- Accent bar tucked under the title, with a highlight that sweeps along it.
     local titleBar = New("Frame", {
-        Size = UDim2.fromOffset(64, 2), Position = UDim2.fromOffset(36, 33),
+        Size = UDim2.fromOffset(70, 2), Position = UDim2.fromOffset(36, 34),
         BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bubble,
     }, { Corner(100) })
     themedGradient({
@@ -1475,11 +1517,11 @@ function Library:CreateWindow(cfg)
     -- view instead of a hard cut.
     local function animatePage()
         fade.GroupTransparency = 1
-        fade.Position = UDim2.new(0.5, 0, 0.5, 20)
-        Tween(fade, 0.32, { GroupTransparency = 0 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-        Tween(fade, 0.5, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        fade.Position = UDim2.new(0.5, 0, 0.5, 24)
+        Tween(fade, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        Tween(fade, 0.62, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         fadeScale.Scale = 0.9
-        Tween(fadeScale, 0.55, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        Tween(fadeScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     end
     Window.Animate = animatePage
 
@@ -1506,7 +1548,7 @@ function Library:CreateWindow(cfg)
     }
     local SIDEMODE = {
         rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y) },
-        arrow    = { Size = UDim2.fromOffset(RAIL_W, 34), Position = UDim2.fromOffset(RAIL_X, RAIL_Y - 38) },
+        arrow    = { Size = UDim2.fromOffset(RAIL_W, 34), Position = UDim2.fromOffset(RAIL_X, RAIL_Y + RAIL_H + 8) },
         config   = { Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 334 - 50, 12) },
         title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12) }, titleText = 25,
         tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12) }, tabTitleText = 22,
@@ -1557,6 +1599,10 @@ function Library:CreateWindow(cfg)
         if configBtn then Tween(configBtn, .45, { Size = o.config.Size, Position = o.config.Position }, Enum.EasingStyle.Quint) end
         if arrowBubble then Tween(arrowBubble, .45, { Size = o.arrow.Size, Position = o.arrow.Position }, Enum.EasingStyle.Quint) end
         Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
+        Tween(titleHalo, .45, {
+            Size = UDim2.fromOffset(o.title.Size.X.Offset + 8, o.title.Size.Y.Offset + 8),
+            Position = UDim2.fromOffset(o.title.Position.X.Offset - 4, o.title.Position.Y.Offset - 4),
+        }, Enum.EasingStyle.Quint)
         Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
         Tween(tabTitleBubble, .45, { Size = o.tabTitle.Size, Position = o.tabTitle.Position }, Enum.EasingStyle.Quint)
         Tween(tabTitle, .45, { TextSize = o.tabTitleText }, Enum.EasingStyle.Quint)
@@ -2083,11 +2129,21 @@ function Library:CreateWindow(cfg)
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
 
             -- Shared ECG "lifeline" painter. Fills `screen` (a Frame of known pixel
-            -- size w x h) with a faint grid and a glowing pulse trace, then sweeps a
-            -- bright highlight along it so it reads as a live heartbeat. Purely
-            -- cosmetic and reused by both the Settings header and G:AddLifeline.
+            -- size w x h) with a faint monitor grid and a glowing pulse trace, then
+            -- runs a bright scanner + riding dot along it so it reads as a live
+            -- heartbeat. Purely cosmetic and reused by both the Settings header and
+            -- G:AddLifeline.
             local function buildLifeline(screen, w, h, opts)
                 opts = opts or {}
+
+                -- Faint monitor grid: verticals and horizontals, brightest at the
+                -- middle row so the trace has a baseline to sit on.
+                for gi = 1, 4 do
+                    New("Frame", {
+                        BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.95, BorderSizePixel = 0,
+                        Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(gi / 5, 0, 0, 0), Parent = screen,
+                    })
+                end
                 for gi = 1, 5 do
                     New("Frame", {
                         BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.93, BorderSizePixel = 0,
@@ -2114,31 +2170,67 @@ function Library:CreateWindow(cfg)
                     return 0
                 end
 
-                -- Lay the trace out as a chain of tiny rotated bars.
                 local PX = opts.Padding or 10
                 local usable = math.max(w - PX * 2, 1)
                 local midY = h / 2
                 local amp = math.max(midY - (opts.Margin or 12), 2)
                 local BEATS, N = opts.Beats or 1.7, opts.Segments or 72
-                local segs = {}
-                for i = 1, N do
-                    local t0, t1 = (i - 1) / N, i / N
-                    local x0, x1 = PX + t0 * usable, PX + t1 * usable
-                    local y0, y1 = midY - sample(t0 * BEATS) * amp, midY - sample(t1 * BEATS) * amp
-                    local dx, dy = x1 - x0, y1 - y0
-                    segs[i] = {
-                        t = t1,
-                        obj = New("Frame", {
-                            Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, 2),
-                            AnchorPoint = Vector2.new(0.5, 0.5),
-                            Position = UDim2.fromOffset((x0 + x1) / 2, (y0 + y1) / 2),
-                            Rotation = math.deg(math.atan2(dy, dx)),
-                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.8,
-                            BorderSizePixel = 0, Parent = screen,
-                        }, { Corner(100) }),
-                    }
+                local function traceAt(t)
+                    return PX + t * usable, midY - sample(t * BEATS) * amp
                 end
 
+                -- Lay the trace out as a chain of tiny rotated bars drawn twice:
+                -- a wide faint glow underneath a crisp bright core, so the line
+                -- reads as a glowing heartbeat rather than a flat stripe.
+                for i = 1, N do
+                    local x0, y0 = traceAt((i - 1) / N)
+                    local x1, y1 = traceAt(i / N)
+                    local dx, dy = x1 - x0, y1 - y0
+                    local len = math.sqrt(dx * dx + dy * dy) + 1
+                    local ang = math.deg(math.atan2(dy, dx))
+                    local mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+                    New("Frame", {
+                        Size = UDim2.fromOffset(len, 5), AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromOffset(mx, my), Rotation = ang,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.9, BorderSizePixel = 0, Parent = screen,
+                    }, { Corner(100) })
+                    New("Frame", {
+                        Size = UDim2.fromOffset(len, 2), AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromOffset(mx, my), Rotation = ang,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.22, BorderSizePixel = 0, Parent = screen,
+                    }, { Corner(100) })
+                end
+
+                -- Bright scanner: a soft vertical band with a glowing dot riding the
+                -- waveform, sweeping left -> right on a loop.
+                local scanGlow = New("Frame", {
+                    Size = UDim2.fromOffset(20, h), Position = UDim2.fromOffset(PX - 10, 0),
+                    BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 2, Parent = screen,
+                })
+                local scan = New("Frame", {
+                    Size = UDim2.fromOffset(2, h), Position = UDim2.fromOffset(PX, 0),
+                    BackgroundColor3 = Theme.Text, BackgroundTransparency = 0.8, BorderSizePixel = 0, ZIndex = 3, Parent = screen,
+                })
+                local dotGlow = New("Frame", {
+                    Size = UDim2.fromOffset(15, 15), AnchorPoint = Vector2.new(0.5, 0.5),
+                    BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 3, Parent = screen,
+                }, { Corner(100) })
+                local dot = New("Frame", {
+                    Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5),
+                    BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 4, Parent = screen,
+                }, { Corner(100) })
+                task.spawn(function()
+                    local SPAN = opts.Sweep or 2.6
+                    local t = 0
+                    while screen.Parent do
+                        t += task.wait(0.03)
+                        local x, y = traceAt((t / SPAN) % 1)
+                        scan.Position = UDim2.fromOffset(x, 0)
+                        scanGlow.Position = UDim2.fromOffset(x - 10, 0)
+                        dot.Position = UDim2.fromOffset(x, y)
+                        dotGlow.Position = UDim2.fromOffset(x, y)
+                    end
+                end)
             end
 
             -- Builds the whole element set (checkbox/slider/...) inside an already
@@ -2823,6 +2915,76 @@ function Library:CreateWindow(cfg)
                     function obj:Get() return valueLbl.Text end
                     obj.Label = valueLbl
                     return obj
+                end
+
+                -- A row of live read-outs sharing one card: an icon + caption over
+                -- a big value per segment, split by hairline dividers, so a set of
+                -- stats reads as one organised instrument panel. Returns an array
+                -- whose entries expose :Set(v) / :Get() just like AddStat.
+                function G:AddStatStrip(o)
+                    o = o or {}
+                    local items = o.Items or {}
+                    local n = #items
+                    if n == 0 then return {} end
+                    local h = o.Height or 84
+                    local r = row(h, o.Name)
+                    local card = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
+                        BackgroundTransparency = 0.32, BorderSizePixel = 0, Parent = r,
+                    }, { Corner(14), Stroke() })
+                    themedGradient({ Rotation = 0, Parent = card }, panelTint)
+                    -- Accent hairline across the top of the card.
+                    New("Frame", {
+                        Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = card,
+                    }, { Corner(100) })
+                    local out = {}
+                    for i, cfg in ipairs(items) do
+                        local col = New("Frame", {
+                            Size = UDim2.new(1 / n, 0, 1, 0), Position = UDim2.new((i - 1) / n, 0, 0, 0),
+                            BackgroundTransparency = 1, Parent = card,
+                        })
+                        if cfg.Icon then
+                            Icon(cfg.Icon, 16, Theme.Accent, {
+                                AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10),
+                                ImageTransparency = 0.15, Parent = col })
+                        end
+                        local capTop = cfg.Icon and 30 or 12
+                        Label({ Text = string.upper(cfg.Name or ""), Font = Theme.FontBold, TextSize = 12,
+                            TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, 0, 0, 14),
+                            Position = UDim2.fromOffset(0, capTop), TextXAlignment = Enum.TextXAlignment.Center, Parent = col })
+                        local valueLbl = Label({ Text = tostring(cfg.Default or "0"), Font = Theme.FontBold,
+                            TextSize = cfg.ValueSize or 28, TextColor3 = Theme.Text,
+                            Size = UDim2.new(1, 0, 0, cfg.ValueSize or 30), Position = UDim2.fromOffset(0, capTop + 18),
+                            TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Top, Parent = col })
+                        themedGradient({ Rotation = 0, Parent = valueLbl }, function()
+                            local a = Theme.Accent
+                            return ColorSequence.new({
+                                ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
+                                ColorSequenceKeypoint.new(1.0, a),
+                            })
+                        end)
+                        -- Small underline that anchors each segment's value.
+                        New("Frame", {
+                            Size = UDim2.fromOffset(26, 2), AnchorPoint = Vector2.new(0.5, 0),
+                            Position = UDim2.new(0.5, 0, 1, -10), BackgroundColor3 = Theme.Accent,
+                            BackgroundTransparency = 0.5, BorderSizePixel = 0, Parent = col,
+                        }, { Corner(100) })
+                        local suffix = cfg.Suffix or ""
+                        local obj = {}
+                        function obj:Set(v) valueLbl.Text = tostring(v) .. suffix end
+                        function obj:Get() return valueLbl.Text end
+                        obj.Label = valueLbl
+                        out[i] = obj
+                        if i < n then
+                            New("Frame", {
+                                Size = UDim2.new(0, 1, 1, -30), AnchorPoint = Vector2.new(0.5, 0.5),
+                                Position = UDim2.new(i / n, 0, 0.5, 0), BackgroundColor3 = Theme.Border,
+                                BackgroundTransparency = 0.6, BorderSizePixel = 0, Parent = card,
+                            })
+                        end
+                    end
+                    return out
                 end
 
                 -- Cosmetic ECG "lifeline": a dark monitor screen with a glowing

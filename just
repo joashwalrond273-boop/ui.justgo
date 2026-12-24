@@ -834,7 +834,7 @@ function Library:CreateWindow(cfg)
     -- RAIL_Y is the gap above (and, being centred, below) the rail sheet, so the
     -- side bar is inset from the top and bottom edges instead of running the full
     -- height of the window.
-    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 62, HEIGHT - 80, 40
+    local RAIL_X, RAIL_W, RAIL_H, RAIL_Y = 8, 74, HEIGHT - 88, 44
     local PANEL_X, PANEL_W, PANEL_H = 90, WIDTH - 102, HEIGHT
     local CONTENT_X = PANEL_X + 14
     local CONTENT_W = PANEL_W - 28
@@ -1305,7 +1305,7 @@ function Library:CreateWindow(cfg)
     -- Which set of tabs the rail currently shows (1 = primary, 2 = secondary).
     -- Tabs flagged with group 0 are always visible (e.g. Config).
     local currentGroup = 1
-    local arrowBtn, arrowGlyph
+    local arrowBtn, arrowGlyph, arrowBubble, configBtn
     -- "side" = the classic vertical rail; "top" = the rail torn out and laid
     -- horizontally across the header. Flipped by dropping the arrow.
     local railMode = "side"
@@ -1343,24 +1343,27 @@ function Library:CreateWindow(cfg)
     end
 
     -- Show / hide whole groups of tabs, animating the buttons that slide in.
+    -- Group 0 tabs (e.g. Config) live in the header now, so they are skipped here.
     local function applyGroups(animate)
         for _, t in ipairs(Window.Tabs) do
-            local show = (t.Group == 0) or (t.Group == currentGroup)
-            if show then
-                if t.Button.Parent ~= tabList then
-                    t.Button.Parent = tabList
-                    if animate then
-                        t.Scale.Scale = 0.35
-                        Tween(t.Scale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
-                        if t.IconLbl then
-                            t.IconLbl.ImageTransparency = 1
-                            Tween(t.IconLbl, .35, { ImageTransparency = 0 }, Enum.EasingStyle.Quint)
+            if t.Group ~= 0 then
+                local show = (t.Group == currentGroup)
+                if show then
+                    if t.Button.Parent ~= tabList then
+                        t.Button.Parent = tabList
+                        if animate then
+                            t.Scale.Scale = 0.35
+                            Tween(t.Scale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
+                            if t.IconLbl then
+                                t.IconLbl.ImageTransparency = 1
+                                Tween(t.IconLbl, .35, { ImageTransparency = 0 }, Enum.EasingStyle.Quint)
+                            end
                         end
                     end
+                elseif t.Button.Parent == tabList then
+                    t.Button.Parent = tabStash
+                    t.Scale.Scale = 1
                 end
-            elseif t.Button.Parent == tabList then
-                t.Button.Parent = tabStash
-                t.Scale.Scale = 1
             end
         end
         layoutRail()
@@ -1489,7 +1492,9 @@ function Library:CreateWindow(cfg)
 
     -- Target geometry for each rail orientation.
     local TOPMODE = {
-        rail     = { Size = UDim2.fromOffset(360, 42), Position = UDim2.fromOffset(282, 12) },
+        rail     = { Size = UDim2.fromOffset(262, 42), Position = UDim2.fromOffset(322, 12) },
+        arrow    = { Size = UDim2.fromOffset(30, 42),  Position = UDim2.fromOffset(284, 12) },
+        config   = { Size = UDim2.fromOffset(42, 42),  Position = UDim2.fromOffset(600, 12) },
         title    = { Size = UDim2.fromOffset(150, 50), Position = UDim2.fromOffset(8, 8) }, titleText = 30,
         tabTitle = { Size = UDim2.fromOffset(110, 42), Position = UDim2.fromOffset(164, 12) }, tabTitleText = 15,
         search   = { Size = UDim2.fromOffset(146, 42), Position = UDim2.fromOffset(650, 12) },
@@ -1501,6 +1506,8 @@ function Library:CreateWindow(cfg)
     }
     local SIDEMODE = {
         rail     = { Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, RAIL_Y) },
+        arrow    = { Size = UDim2.fromOffset(RAIL_W, 34), Position = UDim2.fromOffset(RAIL_X, RAIL_Y - 38) },
+        config   = { Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 334 - 50, 12) },
         title    = { Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12) }, titleText = 25,
         tabTitle = { Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12) }, tabTitleText = 22,
         search   = { Size = UDim2.fromOffset(270, 42), Position = UDim2.fromOffset(WIDTH - 334, 12) },
@@ -1547,6 +1554,8 @@ function Library:CreateWindow(cfg)
         tabLayout.FillDirection = (mode == "top") and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         Tween(menuBg, .45, { Size = o.panel.Size, Position = o.panel.Position }, Enum.EasingStyle.Quint)
         Tween(tabBubble, .45, { Size = o.rail.Size, Position = o.rail.Position }, Enum.EasingStyle.Quint)
+        if configBtn then Tween(configBtn, .45, { Size = o.config.Size, Position = o.config.Position }, Enum.EasingStyle.Quint) end
+        if arrowBubble then Tween(arrowBubble, .45, { Size = o.arrow.Size, Position = o.arrow.Position }, Enum.EasingStyle.Quint) end
         Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
         Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
         Tween(tabTitleBubble, .45, { Size = o.tabTitle.Size, Position = o.tabTitle.Position }, Enum.EasingStyle.Quint)
@@ -1817,56 +1826,72 @@ function Library:CreateWindow(cfg)
     function Window:AddTab(name, icon, group)
         local Tab = { Subtabs = {}, Current = nil, Group = group or 1 }
 
-        -- The double-arrow that swaps the tab groups sits directly above the
-        -- always-visible tabs (i.e. above Config). Built once, on first sight.
-        if Tab.Group == 0 and not arrowBtn then
+        -- The double-arrow that swaps the tab groups now lives in its own glass
+        -- bubble floating just above the rail, instead of being mixed in with the
+        -- tab buttons. Built once, on first sight.
+        if Tab.Group == 0 and not arrowBubble then
+            local arrowStroke = Stroke(Theme.Border, 0.85)
+            arrowBubble = New("Frame", {
+                Size = SIDEMODE.arrow.Size, Position = SIDEMODE.arrow.Position,
+                BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = main,
+            }, { Corner(20), arrowStroke })
+            makeGlow(arrowStroke)
+            glassSheen(arrowBubble, 20, 100)
             arrowBtn = New("TextButton", {
-                Size = UDim2.fromOffset(RAIL_W - 18, 26), BackgroundColor3 = Theme.FrameInactive,
-                BackgroundTransparency = 0.55, AutoButtonColor = false, Text = "",
-                LayoutOrder = nextOrder(), Parent = tabList,
-            }, { Corner(10), Stroke() })
-            arrowGlyph = New("Frame", {
-                Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
+                Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6),
+                BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.35,
+                AutoButtonColor = false, Text = "", Parent = arrowBubble,
+            }, { Corner(14), Stroke() })
+            arrowGlyph = Label({
+                Text = "◀▶", TextSize = 17, Font = Theme.FontBold, TextColor3 = Theme.Accent,
+                TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
+                Size = UDim2.fromOffset(38, 22), AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
             })
-            Label({ Text = "▲", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 0), Parent = arrowGlyph })
-            Label({ Text = "▼", TextSize = 10, TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Center,
-                Size = UDim2.fromOffset(16, 8), Position = UDim2.fromOffset(0, 8), Parent = arrowGlyph })
-            table.insert(railItems, { obj = arrowBtn, h = 26 })
-            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint) end)
-            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.1 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.35 }, Enum.EasingStyle.Quint) end)
             -- A click swaps the visible tab group (1 <-> 2).
             arrowBtn.InputBegan:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.25 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.1 }, Enum.EasingStyle.Quint)
             end)
             arrowBtn.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
                 currentGroup = (currentGroup == 1) and 2 or 1
                 if arrowGlyph then
-                    Tween(arrowGlyph, .4, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
+                    Tween(arrowGlyph, .45, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.35 }, Enum.EasingStyle.Quint)
             end)
         end
 
         -- The tab symbol is a rectangular pane of liquid glass: a highly
         -- translucent accent sheet under a bright top light, with a crisp
-        -- hairline rim. (The stray diagonal accent ramp that used to run
-        -- brightest down one edge is gone.)
-        local btn = New("TextButton", {
-            Size = UDim2.fromOffset(46, 46), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
-            AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
-        }, { Corner(14) })
-        table.insert(railItems, { obj = btn, h = 46 })
-        layoutRail()
+        -- hairline rim. Group-0 tabs (Config) render this same glass as a header
+        -- button that sits just to the left of the search box.
+        local isHeader = (Tab.Group == 0)
+        local btn
+        if isHeader then
+            btn = New("TextButton", {
+                Size = SIDEMODE.config.Size, Position = SIDEMODE.config.Position,
+                BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
+                AutoButtonColor = false, Text = "", Parent = main,
+            }, { Corner(16) })
+            configBtn = btn
+        else
+            btn = New("TextButton", {
+                Size = UDim2.fromOffset(54, 54), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
+                AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
+            }, { Corner(16) })
+            table.insert(railItems, { obj = btn, h = 54 })
+            layoutRail()
+        end
         -- Active glass fill that swells in once the tab is selected.
         local btnFill = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             BorderSizePixel = 0, ZIndex = 0, Parent = btn,
-        }, { Corner(14) })
+        }, { Corner(16) })
         themedGradient({ Rotation = 90, Parent = btnFill }, function()
             return ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.22)),
@@ -1877,7 +1902,7 @@ function Library:CreateWindow(cfg)
         New("Frame", {
             Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
             BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = btn,
-        }, { Corner(14), New("UIGradient", { Rotation = 90,
+        }, { Corner(16), New("UIGradient", { Rotation = 90,
             Transparency = NumberSequence.new({
                 NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
             }) }) })
@@ -1887,7 +1912,7 @@ function Library:CreateWindow(cfg)
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
         })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 22, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
+        local iconLbl = Icon(icon or "", 26, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = btn })
         -- Single tactile pulse when a tab is picked: it scales up once and settles
         -- slightly larger than the rest, so the active tab reads at a glance.
         local function tabPunch()
@@ -2143,6 +2168,17 @@ function Library:CreateWindow(cfg)
                     AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
+                -- Floating effect: a soft drop shadow tucked just below the panel,
+                -- so every menu reads as though it hovers above the page instead
+                -- of being painted flat onto it.
+                local shadow = New("Frame", {
+                    Size = box.Size, Position = UDim2.fromOffset(0, boxY + 6),
+                    BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.5,
+                    BorderSizePixel = 0, ZIndex = 0, Parent = holder,
+                }, { Corner(16) })
+                local function syncShadow() shadow.Size = box.Size end
+                syncShadow()
+                box:GetPropertyChangedSignal("Size"):Connect(syncShadow)
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
                 -- Plain auto-sizing container (not a scroller): the panel is always

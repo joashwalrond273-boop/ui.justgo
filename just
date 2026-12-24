@@ -58,6 +58,33 @@ local UserInputService = game:GetService("UserInputService")
 local RunService       = game:GetService("RunService")
 local LocalPlayer      = Players.LocalPlayer
 
+-- Single shared pointer dispatcher. Only one control can be dragged at a time,
+-- so every slider / gold-on colour picker funnels its move events through one
+-- global connection instead of each opening its own InputChanged closure that
+-- would keep firing for the whole session, for every control in the menu.
+local activePointer
+UserInputService.InputChanged:Connect(function(i)
+    local t = i.UserInputType
+    if activePointer and (t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.Touch) then
+        activePointer(i.Position)
+    end
+end)
+UserInputService.InputEnded:Connect(function(i)
+    local t = i.UserInputType
+    if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then activePointer = nil end
+end)
+
+-- True while `o` has no hidden ancestor, so decorative loops can idle whenever
+-- the menu / tab that owns them is off screen.
+local function isShown(o)
+    while o and o ~= game do
+        if o:IsA("GuiObject") and not o.Visible then return false end
+        if o:IsA("ScreenGui") and not o.Enabled then return false end
+        o = o.Parent
+    end
+    return true
+end
+
 local Theme = {
     Accent        = Color3.fromRGB(138, 43, 226),   -- violet
     Text          = Color3.fromRGB(245, 242, 255),
@@ -784,10 +811,10 @@ local function buildAnimMenu(Sub)
     if not Sub or not Sub.AddGroup then return end
     Anim.Section = Sub
 
-    -- Header-less so the reel sits flush at the top of the panel.
+    -- Header-less so the showcase card sits flush at the top of the panel.
     local g = Sub:AddGroup(nil, nil, "Right", 0)
 
-    g:AddReel({
+    g:AddMotion({
         Height = 118,
         Caption = "NOW WEARING",
         EmptyText = "Nothing equipped",
@@ -1097,48 +1124,6 @@ function Library:CreateWindow(cfg)
 
     local currentTheme = "Violet"
 
-    -- ================= Violet star-field backdrop =================
-    -- Paints a panel with a scatter of tiny stars. Every field registers on the
-    -- Window so a theme swap can flip it on/off: the stars only show while the
-    -- Violet theme is active and stay hidden in every other palette.
-    Window.Starfields = {}
-    function Window.makeStarfield(holder, radius, count)
-        local field = New("Frame", {
-            Name = "Starfield", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-            ClipsDescendants = true, BorderSizePixel = 0, ZIndex = 0, Parent = holder,
-        }, { Corner(radius or 14) })
-        local stars = {}
-        count = count or 26
-        for i = 1, count do
-            local sz = (i % 7 == 0) and 3 or ((i % 2 == 0) and 2 or 1)
-            stars[i] = New("Frame", {
-                Size = UDim2.fromOffset(sz, sz),
-                Position = UDim2.fromScale(math.random(), math.random()),
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                BackgroundColor3 = (i % 4 == 0) and Theme.Accent or Color3.new(1, 1, 1),
-                BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 0, Parent = field,
-            }, { Corner(100) })
-        end
-        -- A single twinkle loop per field keeps even big fields cheap, and it only
-        -- spends work while the field is actually on screen.
-        task.spawn(function()
-            while field.Parent do
-                task.wait(1.4)
-                if field.AbsoluteSize.X > 0 then
-                    for _, s in ipairs(stars) do
-                        Tween(s, 1.0, { BackgroundTransparency = 0.1 + math.random() * 0.75 }, Enum.EasingStyle.Sine)
-                    end
-                end
-            end
-        end)
-        field.Visible = (currentTheme == "Violet")
-        table.insert(Window.Starfields, field)
-        return field
-    end
-
-    -- The window backdrop is the first (and largest) field.
-    Window.makeStarfield(menuBg, CORNER, 46)
-
     -- Swap the whole palette live (rebuilds colours on every existing element)
     local function recolorInstance(inst, map)
         if inst:IsA("GuiObject") then
@@ -1197,8 +1182,6 @@ function Library:CreateWindow(cfg)
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, e in ipairs(themeGradients) do e.grad.Color = e.build() end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- Stars belong to the Violet theme only.
-        for _, f in ipairs(Window.Starfields) do f.Visible = (name == "Violet") end
         -- Violet and Cyberpunk ship with the Sci-Fi font.
         if (name == "Violet" or name == "Cyberpunk") and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
@@ -1286,9 +1269,13 @@ function Library:CreateWindow(cfg)
     }, { Corner(100) })
     task.spawn(function()
         while bubble.Parent do
-            titleShine.Position = UDim2.new(0, -16, 0, 0)
-            Tween(titleShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
-            task.wait(2.6)
+            if menuOpen then
+                titleShine.Position = UDim2.new(0, -16, 0, 0)
+                Tween(titleShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
+                task.wait(2.6)
+            else
+                task.wait(0.4)
+            end
         end
     end)
 
@@ -1296,53 +1283,93 @@ function Library:CreateWindow(cfg)
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            clock += task.wait(0.03)
-            local rot = (clock * 120) % 360
-            for _, g in ipairs(themeGlows) do g.Rotation = rot end
+            if menuOpen then
+                clock += task.wait(0.03)
+                local rot = (clock * 120) % 360
+                for _, g in ipairs(themeGlows) do g.Rotation = rot end
+            else
+                task.wait(0.3)
+            end
         end
     end)
 
-    -- Shows only the tab the user is currently on (in its own bubble)
-    local tabTitleStroke = Stroke(Theme.Accent, 0.55)
+    -- Shows only the tab the user is currently on, in a pill styled like the
+    -- top-left wordmark: a deep accent wash over a glowing accent rim, a crown,
+    -- a white -> accent gradient title and an accent underline that shines.
+    local tabTitleStroke = Stroke(Theme.Accent, 0.5)
     local tabTitleBubble = New("Frame", {
         Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12),
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.05,
         ClipsDescendants = true, Parent = main,
     }, { Corner(28), tabTitleStroke })
-    -- The bubble dissolves into the background as it reaches the search box, and
-    -- carries a deep accent wash so it reads as a lit sheet of glass.
-    local tbFade = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0), NumberSequenceKeypoint.new(1, 1),
-    })
-    themedGradient({ Transparency = tbFade, Parent = tabTitleBubble }, function()
+    makeGlow(tabTitleStroke)
+    -- Deep accent wash so the pill reads as its own lit sheet of glass.
+    themedGradient({ Rotation = 90, Parent = tabTitleBubble }, function()
+        local a = Theme.Accent
         return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.05)),
-            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.6)),
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(0, 0, 0), 0.52)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.86)),
         })
     end)
-    themedGradient({ Transparency = tbFade, Parent = tabTitleStroke }, accentSolid)
-    -- Leading accent tick that anchors the tab name.
-    New("Frame", {
-        Size = UDim2.new(0, 3, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0),
-        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = tabTitleBubble,
+    -- Sheen band that periodically drifts across the pill.
+    local tbSheenClip = New("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, Parent = tabTitleBubble,
+    }, { Corner(28) })
+    local tbSheenBar = New("Frame", {
+        Size = UDim2.fromOffset(26, 96), Position = UDim2.fromOffset(-40, -26), Rotation = 18,
+        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.78, BorderSizePixel = 0, Parent = tbSheenClip,
     }, { Corner(100) })
-    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(26, 0), Parent = tabTitleBubble })
-    -- A soft light that drifts across the opaque left of the bubble.
-    do
-        local tbShine = New("Frame", {
-            Size = UDim2.fromOffset(56, 42), Position = UDim2.new(0, -56, 0, 0), ZIndex = 0,
-            BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0, Parent = tabTitleBubble,
-        }, { Corner(28), New("UIGradient", { Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }) }) })
-        task.spawn(function()
-            while tabTitleBubble.Parent do
-                tbShine.Position = UDim2.new(0, -56, 0, 0)
-                Tween(tbShine, 1.0, { Position = UDim2.new(0.7, -56, 0, 0) }, Enum.EasingStyle.Quad)
-                task.wait(3.0)
+    task.spawn(function()
+        while tabTitleBubble.Parent do
+            if menuOpen then
+                tbSheenBar.Position = UDim2.fromOffset(-40, -26)
+                Tween(tbSheenBar, 0.9, { Position = UDim2.fromOffset(300, -26) }, Enum.EasingStyle.Quad)
+                task.wait(3.2)
+            else
+                task.wait(0.4)
             end
-        end)
-    end
+        end
+    end)
+    -- Crown with a faint double-image glow behind it, matching the wordmark.
+    Icon(Icons.crown, 24, Theme.Accent, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), ImageTransparency = 0.78, Parent = tabTitleBubble })
+    Icon(Icons.crown, 16, Theme.Accent, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Parent = tabTitleBubble })
+    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(30, -1), Parent = tabTitleBubble })
+    themedGradient({ Rotation = 0, Parent = tabTitle }, function()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
+            ColorSequenceKeypoint.new(0.55, a:Lerp(Color3.new(1, 1, 1), 0.5)),
+            ColorSequenceKeypoint.new(1.0, a),
+        })
+    end)
+    New("UIStroke", { Color = Theme.WindowBg, Transparency = 0.3, Thickness = 1.5, Parent = tabTitle })
+    -- Accent underline tucked under the name, with a highlight that sweeps it.
+    local tbUnderline = New("Frame", {
+        Size = UDim2.fromOffset(70, 2), Position = UDim2.fromOffset(30, 34),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = tabTitleBubble,
+    }, { Corner(100) })
+    themedGradient({
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+        Parent = tbUnderline,
+    }, accentSolid)
+    local tbShine = New("Frame", {
+        Size = UDim2.fromOffset(16, 2), Position = UDim2.new(0, -16, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = tbUnderline,
+    }, { Corner(100) })
+    task.spawn(function()
+        while tabTitleBubble.Parent do
+            if menuOpen then
+                tbShine.Position = UDim2.new(0, -16, 0, 0)
+                Tween(tbShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
+                task.wait(2.6)
+            else
+                task.wait(0.4)
+            end
+        end
+    end)
     -- Pop the bubble each time a new tab is picked (see Tab:Select).
     Window.TabTitleScale = New("UIScale", { Scale = 1, Parent = tabTitleBubble })
 
@@ -1745,9 +1772,8 @@ function Library:CreateWindow(cfg)
     -- the left edge of the tab list. It is only the starting position -- the
     -- button stays draggable afterwards. Computed inline so it adds no locals.
     --
-    -- A different direction from the old crown disc: a compact glass squircle
-    -- holding an animated "hamburger" glyph whose three bars fold into an X
-    -- while the menu is open, under a soft accent rim that breathes.
+    -- A compact glass squircle whose glyph is a crown while the menu is closed
+    -- and an X while it is open, under a soft accent rim that breathes.
     local toggleBtn = New("TextButton", {
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
@@ -1780,26 +1806,27 @@ function Library:CreateWindow(cfg)
     }, { Corner(15), New("UIGradient", { Rotation = 90,
         Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }) }) })
 
-    -- Hamburger glyph: three bars that fold into an X while the menu is open.
-    local barW, barH = 20, 3
-    local function mkBar()
-        return New("Frame", {
-            Size = UDim2.fromOffset(barW, barH), AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Text,
-            BorderSizePixel = 0, ZIndex = 3, Parent = toggleBtn,
-        }, { Corner(100) })
-    end
-    local glyphTop, glyphMid, glyphBot = mkBar(), mkBar(), mkBar()
-    glyphTop.Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, -7)
-    glyphBot.Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, 7)
+    -- Menu glyph: a crown while the menu is closed, crossing into an X while it
+    -- is open. The two X bars start hidden (and centred) and rotate into place as
+    -- the crown fades out, so the two states cross-fade cleanly.
+    local glyphTop = New("Frame", {
+        Size = UDim2.fromOffset(18, 3), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Text,
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3, Parent = toggleBtn,
+    }, { Corner(100) })
+    local glyphBot = glyphTop:Clone()
+    glyphBot.Parent = toggleBtn
+    local crownGlyph = Icon(Icons.crown, 21, Theme.Text, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        ZIndex = 3, Parent = toggleBtn })
     local glyphState
     local function setGlyph(open)
         if glyphState == open then return end
         glyphState = open
         local e = Enum.EasingStyle.Quint
-        Tween(glyphTop, .3, { Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, open and 0 or -7), Rotation = open and 45 or 0 }, e)
-        Tween(glyphBot, .3, { Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(0, open and 0 or 7), Rotation = open and -45 or 0 }, e)
-        Tween(glyphMid, .25, { BackgroundTransparency = open and 1 or 0, Size = UDim2.fromOffset(open and 4 or barW, barH) }, e)
+        Tween(glyphTop, .3, { Rotation = open and 45 or 0, BackgroundTransparency = open and 0 or 1 }, e)
+        Tween(glyphBot, .3, { Rotation = open and -45 or 0, BackgroundTransparency = open and 0 or 1 }, e)
+        Tween(crownGlyph, .3, { ImageTransparency = open and 1 or 0, Rotation = open and -35 or 0 }, e)
     end
     task.spawn(function()
         while toggleBtn.Parent do setGlyph(menuOpen); task.wait(0.07) end
@@ -2518,8 +2545,6 @@ function Library:CreateWindow(cfg)
                 box:GetPropertyChangedSignal("Size"):Connect(syncShadow)
                 -- Panel tint follows the active theme (bright accent -> deep shade).
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Violet-only: a scatter of stars behind the menu contents.
-                Window.makeStarfield(box, 14, 22)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -2607,15 +2632,13 @@ function Library:CreateWindow(cfg)
                     end
                     for el, m in pairs({ [sv] = "sv", [hue] = "h", [abar] = "a" }) do
                         el.InputBegan:Connect(function(i)
-                            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = m; drag(i.Position) end
+                            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                                mode = m
+                                activePointer = drag
+                                drag(i.Position)
+                            end
                         end)
                     end
-                    UserInputService.InputChanged:Connect(function(i)
-                        if mode and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then drag(i.Position) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = nil end
-                    end)
                     prev.MouseButton1Click:Connect(function()
                         pop.Visible = not pop.Visible
                         local ap = prev.AbsolutePosition
@@ -2783,16 +2806,12 @@ function Library:CreateWindow(cfg)
                         if o.Callback then task.spawn(o.Callback, v) end
                     end
                     function obj:Get() return val end
-                    local sliding = false
                     local function update(x) obj:Set(min + (max - min) * math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)) end
                     bar.InputBegan:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.X) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
-                    end)
-                    UserInputService.InputChanged:Connect(function(i)
-                        if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                            activePointer = function(p) update(p.X) end
+                            update(i.Position.X)
+                        end
                     end)
                     obj:Set(val, true)
                     reg(o.Flag, obj)
@@ -3304,19 +3323,20 @@ function Library:CreateWindow(cfg)
                     local bx, by = isBubble and 14 or 0, isBubble and 12 or 0
                     local col = New("Frame", {
                         Size = UDim2.fromOffset(w + bx * 2, h + topPad + by * 2),
-                        BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = isBubble and 0.5 or 1,
+                        BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = isBubble and 0.32 or 1,
                         LayoutOrder = o.Order or 0, Parent = parent,
-                    }, isBubble and { Corner(16) } or nil)
+                    }, isBubble and { Corner(14) } or nil)
                     local root = col
                     if isBubble then
-                        -- Same glassy menu skin as the group boxes: themed tint + sheen.
+                        -- Same skin as the FPS/ping + session stat cards: the glass
+                        -- tint, a soft border and an accent hairline along the top.
                         themedGradient({ Rotation = 0, Parent = col }, panelTint)
-                        glassSheen(col, 16, 120)
-                        local bStroke = Stroke(Theme.Accent, 0.4)
-                        bStroke.Thickness = 1.8
+                        local bStroke = Stroke()
                         bStroke.Parent = col
-                        makeGlow(bStroke)
-                        table.insert(boxPulses, bStroke)
+                        New("Frame", {
+                            Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
+                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = col,
+                        }, { Corner(100) })
                         local scale = New("UIScale", { Scale = 0.85, Parent = col })
                         Tween(scale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
                         root = New("Frame", {
@@ -3383,19 +3403,15 @@ function Library:CreateWindow(cfg)
                         if o.Callback then task.spawn(o.Callback, v) end
                     end
                     function obj:Get() return val end
-                    local sliding = false
                     local function update(y)
                         local p = 1 - math.clamp((y - track.AbsolutePosition.Y) / track.AbsoluteSize.Y, 0, 1)
                         obj:Set(min + (max - min) * p)
                     end
                     track.InputBegan:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.Y) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
-                    end)
-                    UserInputService.InputChanged:Connect(function(i)
-                        if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.Y) end
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                            activePointer = function(p) update(p.Y) end
+                            update(i.Position.Y)
+                        end
                     end)
                     obj:Set(val, true)
                     reg(o.Flag, obj)
@@ -3549,29 +3565,115 @@ function Library:CreateWindow(cfg)
                     task.spawn(function()
                         local angle, t = 0, 0
                         while rotor.Parent do
-                            local dt = task.wait(0.03)
-                            local playing = o.IsPlaying and o.IsPlaying() or false
-                            t += dt
-                            angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
-                            rotor.Rotation = angle
-                            for i, bar in ipairs(bars) do
-                                local target = playing and (5 + math.abs(math.sin(t * 9 + i * 0.85)) * 22) or 3
-                                bar.Size = UDim2.new(0, 6, 0, target)
+                            if isShown(disc) then
+                                local dt = task.wait(0.03)
+                                local playing = o.IsPlaying and o.IsPlaying() or false
+                                t += dt
+                                angle = (angle + (playing and (o.SpinSpeed or 190) or (o.IdleSpeed or 28)) * dt) % 360
+                                rotor.Rotation = angle
+                                for i, bar in ipairs(bars) do
+                                    local target = playing and (5 + math.abs(math.sin(t * 9 + i * 0.85)) * 22) or 3
+                                    bar.Size = UDim2.new(0, 6, 0, target)
+                                end
+                            else
+                                task.wait(0.3)
                             end
                         end
                     end)
                     task.spawn(function()
                         local last
                         while titleLbl.Parent do
-                            local txt = (o.Title and o.Title()) or ""
-                            if txt ~= last then
-                                last = txt
-                                titleLbl.Text = (txt ~= "" and txt or (o.EmptyText or "Nothing selected"))
+                            if isShown(disc) then
+                                local txt = (o.Title and o.Title()) or ""
+                                if txt ~= last then
+                                    last = txt
+                                    titleLbl.Text = (txt ~= "" and txt or (o.EmptyText or "Nothing selected"))
+                                end
+                                task.wait(0.15)
+                            else
+                                task.wait(0.3)
                             end
-                            task.wait(0.15)
                         end
                     end)
                     return disc
+                end
+
+                -- Animation showcase: a wide glass card that reads out the worn
+                -- animation and drives a flowing "motion" meter (a row of accent
+                -- bars that travel) while it plays. A distinct, non-circular
+                -- stand-in for the music reel, used by the animation studio.
+                function G:AddMotion(o)
+                    o = o or {}
+                    local h = o.Height or 112
+                    local r = row(h, o.Name)
+                    local card = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
+                        BackgroundTransparency = 0.32, BorderSizePixel = 0, ClipsDescendants = true, Parent = r,
+                    }, { Corner(14), Stroke() })
+                    themedGradient({ Rotation = 0, Parent = card }, panelTint)
+                    New("Frame", {
+                        Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = card,
+                    }, { Corner(100) })
+                    Label({ Text = o.Caption or "NOW PLAYING", TextColor3 = Theme.TextDisabled, TextSize = 13,
+                        Font = Theme.FontBold, Size = UDim2.new(1, -28, 0, 16), Position = UDim2.fromOffset(14, 12),
+                        TextXAlignment = Enum.TextXAlignment.Left, Parent = card })
+                    local titleLbl = Label({ Text = o.EmptyText or "Nothing selected", TextColor3 = Theme.Accent,
+                        TextSize = Theme.TextSize + 3, Font = Theme.FontBold,
+                        Size = UDim2.new(1, -28, 0, 26), Position = UDim2.fromOffset(14, 32),
+                        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
+                    themedGradient({ Rotation = 0, Parent = titleLbl }, function()
+                        local a = Theme.Accent
+                        return ColorSequence.new({
+                            ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
+                            ColorSequenceKeypoint.new(1.0, a),
+                        })
+                    end)
+                    -- Flowing "motion" meter along the foot of the card.
+                    local meter = New("Frame", { Size = UDim2.new(1, -28, 0, 22), Position = UDim2.new(0, 14, 1, -30),
+                        BackgroundTransparency = 1, Parent = card }, {
+                        New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
+                            VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
+                            Padding = UDim.new(0, 4) }) })
+                    local bars = {}
+                    for i = 1, 16 do
+                        bars[i] = New("Frame", { Size = UDim2.new(0, 6, 0, 4), LayoutOrder = i,
+                            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = meter },
+                            { Corner(2) })
+                    end
+                    task.spawn(function()
+                        local t = 0
+                        while card.Parent do
+                            if isShown(card) then
+                                local dt = task.wait(0.05)
+                                local playing = o.IsPlaying and o.IsPlaying() or false
+                                t += dt * (playing and 1 or 0.28)
+                                for i, bar in ipairs(bars) do
+                                    local wave = (math.sin(t * 5 - i * 0.6) + 1) * 0.5
+                                    bar.Size = UDim2.new(0, 6, 0, 4 + wave * (playing and 16 or 5))
+                                    bar.BackgroundTransparency = 0.6 - wave * 0.5
+                                end
+                            else
+                                task.wait(0.3)
+                            end
+                        end
+                    end)
+                    task.spawn(function()
+                        local last
+                        while titleLbl.Parent do
+                            if isShown(card) then
+                                local txt = (o.Title and o.Title()) or ""
+                                if txt ~= last then
+                                    last = txt
+                                    titleLbl.Text = (txt ~= "" and txt or (o.EmptyText or "Nothing selected"))
+                                end
+                                task.wait(0.15)
+                            else
+                                task.wait(0.3)
+                            end
+                        end
+                    end)
+                    return card
                 end
 
                 return G
@@ -3620,8 +3722,6 @@ function Library:CreateWindow(cfg)
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
                 themedGradient({ Rotation = 0, Parent = box }, panelTint)
-                -- Violet-only star scatter behind the identity header.
-                Window.makeStarfield(box, 16, 26)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3661,21 +3761,6 @@ function Library:CreateWindow(cfg)
                     Size = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
                     BackgroundColor3 = Theme.FrameActive, Image = o.Avatar or "", Parent = avBubble,
                 }, { Corner(100) })
-
-                -- Tapping the picture fires an expanding shockwave ring around
-                -- the bubble (a purely cosmetic pulse).
-                local function shockwave()
-                    local wave = New("Frame", {
-                        Size = UDim2.fromOffset(avSize, avSize), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.fromOffset(pad + avSize * 0.5, pad + avSize * 0.5),
-                        BackgroundTransparency = 1, ZIndex = 0, Parent = box,
-                    }, { Corner(100), Stroke(Theme.Accent, 0.2) })
-                    local waveStroke = wave:FindFirstChildOfClass("UIStroke")
-                    if waveStroke then waveStroke.Thickness = 2 end
-                    Tween(wave, 0.6, { Size = UDim2.fromOffset(avSize * 2.1, avSize * 2.1) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                    if waveStroke then Tween(waveStroke, 0.6, { Transparency = 1, Thickness = 4 }, Enum.EasingStyle.Quad) end
-                    task.delay(0.65, function() if wave then wave:Destroy() end end)
-                end
 
                 -- Crown that only shows while the picture is spinning.
                 local avCrown = New("ImageLabel", {
@@ -3717,7 +3802,6 @@ function Library:CreateWindow(cfg)
                 avClick.InputBegan:Connect(function(input)
                     local it = input.UserInputType
                     if it == Enum.UserInputType.MouseButton1 or it == Enum.UserInputType.Touch then
-                        shockwave()
                         spinAvatar()
                         toggleRailLayout()
                     end

@@ -784,7 +784,7 @@ local function buildAnimMenu(Sub)
     if not Sub or not Sub.AddGroup then return end
     Anim.Section = Sub
 
-    local g = Sub:AddGroup(nil, nil, "Right", 0)
+    local g = Sub:AddGroup("Animation Studio", Icons.avatar, "Right", 0)
 
     g:AddReel({
         Height = 118,
@@ -1672,7 +1672,7 @@ function Library:CreateWindow(cfg)
     -- button stays draggable afterwards. Computed inline so it adds no locals.
     local toggleBtn = New("TextButton", {
         Name = "MenuToggle",
-        Size = UDim2.fromOffset(46, 46),
+        Size = UDim2.fromOffset(50, 50),
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = (function()
             local cam = workspace.CurrentCamera
@@ -1680,14 +1680,49 @@ function Library:CreateWindow(cfg)
             local s = math.clamp(math.min((vp.X - 24) / WIDTH, (vp.Y - 24) / HEIGHT), 0.4, 1)
             local rl = (vp.X - WIDTH * s) / 2 + RAIL_X * s
             local rt = (vp.Y - HEIGHT * s) / 2 + RAIL_Y * s
-            return UDim2.fromOffset(math.max(28, rl - 33), math.max(28, rt + 36))
+            return UDim2.fromOffset(math.max(30, rl - 35), math.max(30, rt + 36))
         end)(),
-        BackgroundColor3 = Theme.Button,
+        BackgroundColor3 = Theme.Accent,
+        BackgroundTransparency = 0.55,
         AutoButtonColor = false,
         Text = "",
         Parent = gui,
-    }, { Corner(100), Stroke(Theme.Accent, 0.35) })
-    Icon(Icons.crown, 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = toggleBtn })
+    }, { Corner(100), Stroke(Theme.Accent, 0.12) })
+    -- Accent glass wash so the disc reads as its own lit sheet rather than a
+    -- flat slab, matching the rail's liquid-glass language.
+    themedGradient({ Rotation = 90, Parent = toggleBtn }, function()
+        local a = Theme.Accent
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.18)),
+            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.5)),
+        })
+    end)
+    -- Bright top light across the upper half of the disc.
+    New("Frame", {
+        Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
+    }, { Corner(100), New("UIGradient", { Rotation = 90,
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) }) }) })
+    glassSheen(toggleBtn, 100, 130)
+    -- Two tiny nodes orbiting the rim so the disc feels alive even at rest.
+    local tbRing = New("Frame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = toggleBtn,
+    })
+    for i = 0, 1 do
+        New("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5 + (i == 0 and 0.42 or -0.42), 0, 0.5, 0),
+            Size = UDim2.fromOffset(4, 4), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = tbRing,
+        }, { Corner(100) })
+    end
+    task.spawn(function()
+        while toggleBtn.Parent do
+            local r = tbRing.Rotation
+            Tween(tbRing, 5, { Rotation = r + 180 }, Enum.EasingStyle.Linear)
+            task.wait(5)
+        end
+    end)
+    Icon(Icons.crown, 30, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageTransparency = 0.72, ZIndex = 1, Parent = toggleBtn })
+    Icon(Icons.crown, 22, Theme.Text, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 2, Parent = toggleBtn })
     local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
     local tbScale = New("UIScale", { Scale = 1, Parent = toggleBtn })
 
@@ -1724,8 +1759,8 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
-    toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.Button }) end)
+    toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.32 }, Enum.EasingStyle.Quint) end)
+    toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Quint) end)
 
     -- ==== Hold-to-lock ====================================================
     -- Holding the menu button for HOLD_TIME seconds locks the window and the
@@ -1985,9 +2020,13 @@ function Library:CreateWindow(cfg)
         -- sweeping across the bar, so switching sections reads as an animation.
         local subBarStroke = Stroke()
         local subBar = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12,
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
         }, { Corner(13), subBarStroke })
+        -- Glassy like the menu panels: a themed accent tint with a soft sheen
+        -- drifting across it, so the section bar reads as the same material.
+        themedGradient({ Rotation = 0, Parent = subBar }, panelTint)
+        glassSheen(subBar, 13, 118)
         local subScale = New("UIScale", { Scale = 1, Parent = subBar })
         -- Sliding highlight that glides to the active section: a pane of liquid
         -- glass (accent tint under a top light) with a hairline accent rim.
@@ -2745,22 +2784,36 @@ function Library:CreateWindow(cfg)
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
                     local r = row(28, o.Name)
+                    -- Same liquid-glass language as the tab rail buttons: a
+                    -- translucent accent sheet under a bright top light with a
+                    -- crisp hairline rim.
                     local b = New("TextButton", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.45,
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.84,
                         AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
-                    }, { Corner(12) })
-                    -- Glass body: a soft top-to-bottom tint so the button reads as
-                    -- a curved pane rather than a flat fill.
-                    themedGradient({ Rotation = 90, Parent = b }, function()
+                    }, { Corner(16) })
+                    -- Accent glass fill that swells in on hover / press.
+                    local bFill = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.35,
+                        BorderSizePixel = 0, ZIndex = 0, Parent = b,
+                    }, { Corner(16) })
+                    themedGradient({ Rotation = 90, Parent = bFill }, function()
                         return ColorSequence.new({
-                            ColorSequenceKeypoint.new(0, Theme.Button:Lerp(Color3.new(1, 1, 1), 0.12)),
-                            ColorSequenceKeypoint.new(1, Theme.Button:Lerp(Color3.new(0, 0, 0), 0.26)),
+                            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.22)),
+                            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.55)),
                         })
                     end)
-                    glassSheen(b, 12, 115)
+                    -- Top light: a soft white sheen across the upper half.
+                    New("Frame", {
+                        Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+                        BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 0, Parent = b,
+                    }, { Corner(16), New("UIGradient", { Rotation = 90,
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
+                        }) }) })
+                    glassSheen(b, 16, 118)
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
                     -- Accent border that lights up (and thickens) while hovered.
-                    local bStroke = Stroke(Theme.Accent, 0.85)
+                    local bStroke = Stroke(Theme.Accent, 0.7)
                     bStroke.Parent = b
                     -- Soft highlight band that sweeps across the button on hover / press.
                     local shine = New("Frame", {
@@ -2779,7 +2832,7 @@ function Library:CreateWindow(cfg)
                     -- Text sits above the shine so the sweep never hides the label.
                     local txt = New("TextLabel", {
                         Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, Text = o.Name,
-                        Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+                        Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
                         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2, Parent = b,
                     })
                     local sweep = 0
@@ -2793,22 +2846,24 @@ function Library:CreateWindow(cfg)
                         end)
                     end
                     b.MouseEnter:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.30 }); txt.TextColor3 = Theme.Text
+                        Tween(b, .15, { BackgroundTransparency = 0.68 })
+                        Tween(bFill, .15, { BackgroundTransparency = 0.18 })
                         Tween(bScale, .25, { Scale = 1.03 }, Enum.EasingStyle.Back)
-                        Tween(bStroke, .2, { Transparency = 0.2, Thickness = 1.5 }, Enum.EasingStyle.Quint)
+                        Tween(bStroke, .2, { Transparency = 0.15, Thickness = 1.8 }, Enum.EasingStyle.Quint)
                         playShine()
                     end)
                     b.MouseLeave:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.45 }); txt.TextColor3 = Theme.TextDisabled
+                        Tween(b, .15, { BackgroundTransparency = 0.84 })
+                        Tween(bFill, .15, { BackgroundTransparency = 0.35 })
                         Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-                        Tween(bStroke, .25, { Transparency = 0.85, Thickness = 1 }, Enum.EasingStyle.Quint)
+                        Tween(bStroke, .25, { Transparency = 0.7, Thickness = 1 }, Enum.EasingStyle.Quint)
                     end)
                     b.MouseButton1Down:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive, BackgroundTransparency = 0.18 })
+                        Tween(bFill, .1, { BackgroundTransparency = 0.05 })
                         bScale.Scale = 0.96
                     end)
                     b.MouseButton1Up:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0.30 })
+                        Tween(bFill, .1, { BackgroundTransparency = 0.18 })
                         Tween(bScale, .4, { Scale = 1.03 }, Enum.EasingStyle.Back)
                         playShine()
                     end)
@@ -3023,11 +3078,14 @@ function Library:CreateWindow(cfg)
                     local bx, by = isBubble and 14 or 0, isBubble and 12 or 0
                     local col = New("Frame", {
                         Size = UDim2.fromOffset(w + bx * 2, h + topPad + by * 2),
-                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = isBubble and 0.4 or 1,
+                        BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = isBubble and 0.5 or 1,
                         LayoutOrder = o.Order or 0, Parent = parent,
                     }, isBubble and { Corner(16) } or nil)
                     local root = col
                     if isBubble then
+                        -- Same glassy menu skin as the group boxes: themed tint + sheen.
+                        themedGradient({ Rotation = 0, Parent = col }, panelTint)
+                        glassSheen(col, 16, 120)
                         local bStroke = Stroke(Theme.Accent, 0.4)
                         bStroke.Thickness = 1.8
                         bStroke.Parent = col
@@ -3042,22 +3100,46 @@ function Library:CreateWindow(cfg)
                     end
                     local box = New("Frame", {
                         Size = UDim2.fromOffset(w, 20), Position = UDim2.fromOffset(0, topPad),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = root,
-                    }, { Corner(8), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.85, Parent = root,
+                    }, { Corner(12), Stroke(Theme.Accent, 0.55) })
+                    themedGradient({ Rotation = 90, Parent = box }, function()
+                        return ColorSequence.new({
+                            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.2)),
+                            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.55)),
+                        })
+                    end)
+                    local vt = Label({ Text = "", TextSize = 14, Font = Theme.FontBold, TextColor3 = Theme.Text,
+                        TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local trackH = h - 20 - 22
                     local track = New("TextButton", {
-                        Size = UDim2.fromOffset(6, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),
+                        Size = UDim2.fromOffset(8, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = root,
-                    }, { Corner(6) })
+                    }, { Corner(100) })
+                    -- Accent fill that rises with the value.
                     local fill = New("Frame", {
                         Size = UDim2.new(1, 0, 0, 0), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
                         BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = track,
-                    }, { Corner(6) })
+                    }, { Corner(100) })
+                    themedGradient({ Rotation = 90, Parent = fill }, function()
+                        return ColorSequence.new({
+                            ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.35)),
+                            ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.35)),
+                        })
+                    end)
+                    -- Chunky glowing knob with a bright core.
                     local knob = New("Frame", {
-                        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 0),
-                        BackgroundColor3 = Theme.Accent, Parent = track,
-                    }, { Corner(8), Stroke(Theme.Accent, 0.4) })
+                        Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 0),
+                        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = track,
+                    }, { Corner(100) })
+                    local knobRing = Stroke(Theme.Accent, 0.1)
+                    knobRing.Thickness = 2
+                    knobRing.Parent = knob
+                    makeGlow(knobRing)
+                    table.insert(boxPulses, knobRing)
+                    New("Frame", {
+                        Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = knob,
+                    }, { Corner(100) })
                     Label({ Text = string.upper(o.Name or ""), TextSize = 12, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.fromOffset(w, 16), Position = UDim2.new(0, 0, 1, -16),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = root })

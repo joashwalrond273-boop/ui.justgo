@@ -3002,6 +3002,92 @@ function Library:CreateWindow(cfg)
                     return b
                 end
 
+                -- A transport-agnostic chat panel: a dark-glass transcript board
+                -- above an accent-glass input row. The caller owns the networking
+                -- and feeds lines in through obj:Push(name, text, isSelf); text the
+                -- user types is handed back through o.OnSend.
+                function G:AddChat(o)
+                    o = o or {}
+                    local r = row(o.Height or 320, o.Name or "Chat")
+                    -- Transcript board: the same dark liquid-glass sheet as the rail.
+                    local log = New("ScrollingFrame", {
+                        Size = UDim2.new(1, 0, 1, -34), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.40, BorderSizePixel = 0,
+                        ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent,
+                        ScrollingDirection = Enum.ScrollingDirection.Y,
+                        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = r,
+                    }, { Corner(12), Stroke(Theme.Border, 0.85) })
+                    local transcript = New("Frame", {
+                        Size = UDim2.new(1, -14, 0, 0), Position = UDim2.fromOffset(7, 0),
+                        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = log,
+                    }, {
+                        New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+                        New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }),
+                    })
+                    -- Input row wears the tab-button accent glass.
+                    local field = New("Frame", {
+                        Size = UDim2.new(1, -76, 0, 28), Position = UDim2.new(0, 0, 1, -28), Parent = r,
+                    }, { Corner(10) })
+                    glassControl(field, 10)
+                    local tb = New("TextBox", {
+                        Size = UDim2.new(1, -16, 1, 0), Position = UDim2.fromOffset(8, 0),
+                        BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
+                        PlaceholderText = o.Placeholder or "Type a message...",
+                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
+                        PlaceholderColor3 = Theme.TextDisabled,
+                        TextXAlignment = Enum.TextXAlignment.Left, Parent = field,
+                    })
+                    local sendBtn = New("TextButton", {
+                        Size = UDim2.fromOffset(68, 28), Position = UDim2.new(1, -68, 1, -28),
+                        AutoButtonColor = false, Text = "Send", Font = Theme.FontBold,
+                        TextSize = Theme.TextSize, TextColor3 = Theme.Text, Parent = r,
+                    }, { Corner(10) })
+                    glassControl(sendBtn, 10)
+
+                    local function hex(c)
+                        return string.format("#%02x%02x%02x",
+                            math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+                    end
+                    local function esc(s)
+                        return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+                    end
+                    local lines, count = {}, 0
+                    local function push(name, msg, isSelf)
+                        count += 1
+                        local col = isSelf and hex(Theme.Accent) or hex(Theme.Border)
+                        local line = New("TextLabel", {
+                            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                            BackgroundTransparency = 1, Font = Theme.Font, TextSize = Theme.TextSize,
+                            TextColor3 = Theme.Text, TextWrapped = true, RichText = true,
+                            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+                            LayoutOrder = count, Parent = transcript,
+                        })
+                        line.Text = string.format('<font color="%s"><b>%s</b></font>  %s',
+                            col, esc(name or "?"), esc(msg or ""))
+                        table.insert(lines, line)
+                        if #lines > 200 then local old = table.remove(lines, 1); if old then old:Destroy() end end
+                        task.defer(function() log.CanvasPosition = Vector2.new(0, log.AbsoluteCanvasSize.Y) end)
+                    end
+                    local function send()
+                        local text = tb.Text
+                        if not text or text == "" then return end
+                        tb.Text = ""
+                        if o.OnSend then task.spawn(o.OnSend, text) end
+                    end
+                    tb.FocusLost:Connect(function(enter) if enter then send() end end)
+                    sendBtn.MouseEnter:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.66 }) end)
+                    sendBtn.MouseLeave:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.86 }) end)
+                    sendBtn.MouseButton1Click:Connect(send)
+
+                    local obj = {}
+                    function obj:Push(name, msg, isSelf) push(name, msg, isSelf and true or false) end
+                    function obj:Clear()
+                        for _, l in ipairs(lines) do if l then l:Destroy() end end
+                        lines, count = {}, 0
+                    end
+                    return obj
+                end
+
                 function G:AddKeybind(o)
                     local key = o.Default
                     local r = row(20, o.Name)

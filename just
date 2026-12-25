@@ -964,8 +964,8 @@ function Library:CreateWindow(cfg)
         })
         local card = New("CanvasGroup", {
             Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(46, 0),
-            BackgroundColor3 = Theme.Button, GroupTransparency = 1, ZIndex = 50, Parent = wrap,
-        }, { Corner(19), Stroke(Theme.Accent, 0.4) })
+            BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, GroupTransparency = 1, ZIndex = 50, Parent = wrap,
+        }, { Corner(19), Stroke(Theme.Border, 0.85) })
         local badge = New("Frame", {
             Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(7, 7),
             BackgroundColor3 = Theme.Accent, ZIndex = 51, Parent = card,
@@ -1059,13 +1059,14 @@ function Library:CreateWindow(cfg)
         return sheen
     end
 
-    -- The content sits on its own sheet of liquid glass (the rail has its own).
+    -- The menu's content sheet wears the SAME material as the rail bubble: a dark
+    -- translucent pane with a hairline border rim, a sheen and the chasing glow.
     local menuBg = New("Frame", {
         Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = main,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = main,
     }, { Corner(CORNER) })
     local menuStroke = New("UIStroke", {
-        Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
+        Color = Theme.Border, Transparency = 0.85, Thickness = 1.5,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
     })
     glassSheen(menuBg, CORNER, 118)
@@ -1112,13 +1113,40 @@ function Library:CreateWindow(cfg)
         return g
     end
     local function accentSolid() return ColorSequence.new(Theme.Accent) end
-    -- Group-box ("menu") panel tint: a bright accent on the left fading into a
-    -- deep shade of the same accent on the right, so it matches the theme.
-    local function panelTint()
-        local a = Theme.Accent
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(1, 1, 1), 0.15)),
-            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.72)),
+
+    -- The tab bar's two materials, exposed as reusable builders so every surface
+    -- in the menu can wear the exact same glass:
+    --   * glassPanel   -> dresses a CONTAINER like the rail bubble: a dark
+    --     translucent sheet with a hairline border rim, a chasing glow and a
+    --     diagonal sheen.
+    --   * glassControl -> dresses an INTERACTIVE element like a tab button: a
+    --     translucent accent sheet under a bright top light with a crisp
+    --     hairline accent rim.
+    local function glassPanel(holder, radius, rot)
+        holder.BackgroundColor3 = Theme.WindowBg
+        holder.BackgroundTransparency = 0.40
+        local s = Stroke(Theme.Border, 0.85)
+        s.Parent = holder
+        makeGlow(s)
+        glassSheen(holder, radius or 20, rot or 110)
+        return s
+    end
+    local function glassControl(holder, radius)
+        radius = radius or 16
+        holder.BackgroundColor3 = Theme.Accent
+        holder.BackgroundTransparency = 0.86
+        -- Bright top light across the upper half.
+        New("Frame", {
+            Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = holder,
+        }, { Corner(radius), New("UIGradient", { Rotation = 90,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
+            }) }) })
+        -- Hairline accent rim hugging the element.
+        New("UIStroke", {
+            Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = holder,
         })
     end
 
@@ -1298,12 +1326,14 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Shows only the tab the user is currently on, in a simple glass pill.
+    -- Shows only the tab the user is currently on, on the same dark glass sheet
+    -- as the rail bubble.
     local tabTitleBubble = New("Frame", {
         Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12),
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40,
         ClipsDescendants = true, Parent = main,
-    }, { Corner(28), Stroke() })
+    }, { Corner(28), Stroke(Theme.Border, 0.85) })
+    glassSheen(tabTitleBubble, 28, 110)
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, -1), Parent = tabTitleBubble })
     -- Accent underline tucked under the name.
@@ -1314,12 +1344,13 @@ function Library:CreateWindow(cfg)
     -- Pop the bubble each time a new tab is picked (see Tab:Select).
     Window.TabTitleScale = New("UIScale", { Scale = 1, Parent = tabTitleBubble })
 
-    -- Search bar for the current tab (bigger, with a breathing glow)
-    local searchStroke = Stroke()
+    -- Search bar for the current tab. Wears the tab-button glass (a translucent
+    -- accent sheet under a bright top light with a hairline accent rim).
     local searchFrame = New("Frame", {
         Size = UDim2.fromOffset(270, 42), Position = UDim2.fromOffset(WIDTH - 334, 12),
-        BackgroundColor3 = Theme.FrameInactive, Parent = main,
-    }, { Corner(28), searchStroke })
+        Parent = main,
+    }, { Corner(28) })
+    glassControl(searchFrame, 28)
     New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
         BackgroundTransparency = 1, Parent = searchFrame }, { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
     New("Frame", { Size = UDim2.fromOffset(9, 2), Position = UDim2.fromOffset(25, 26), Rotation = 45,
@@ -1330,10 +1361,10 @@ function Library:CreateWindow(cfg)
         Font = Theme.Font, TextSize = 17, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
         TextXAlignment = Enum.TextXAlignment.Left, Parent = searchFrame,
     })
-    searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }, Enum.EasingStyle.Quint) end)
-    searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end end)
-    searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
-    searchInput.FocusLost:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
+    searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundTransparency = 0.74 }, Enum.EasingStyle.Quint) end)
+    searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint) end end)
+    searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundTransparency = 0.68 }, Enum.EasingStyle.Quint) end)
+    searchInput.FocusLost:Connect(function() Tween(searchFrame, .2, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint) end)
 
     -- Swap the whole font live (driven by the "Font" drop list in the INTERFACE menu)
     function Window:SetFont(name)
@@ -1425,6 +1456,12 @@ function Library:CreateWindow(cfg)
             tabPad.PaddingTop = UDim.new(0, gap); tabPad.PaddingBottom = UDim.new(0, gap)
         end
     end
+
+    -- Frame-accurate rail spacing. Previously a fixed 0.03 s polling loop nudged
+    -- the gaps while the bubble tweened, which read as stepping. Driving the
+    -- layout off the bubble's own Size change makes the buttons glide into place
+    -- on every frame the bubble animates, so a side<->top flip is one motion.
+    tabBubble:GetPropertyChangedSignal("Size"):Connect(layoutRail)
 
     -- Show / hide whole groups of tabs, animating the buttons that slide in.
     -- Group 0 tabs (e.g. Config) live in the header now, so they are skipped here.
@@ -1625,28 +1662,30 @@ function Library:CreateWindow(cfg)
         local o = (mode == "top") and TOPMODE or SIDEMODE
         railMode = mode
         tabLayout.FillDirection = (mode == "top") and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
-        Tween(menuBg, .45, { Size = o.panel.Size, Position = o.panel.Position }, Enum.EasingStyle.Quint)
-        Tween(tabBubble, .45, { Size = o.rail.Size, Position = o.rail.Position }, Enum.EasingStyle.Quint)
-        if configBtn then Tween(configBtn, .45, { Size = o.config.Size, Position = o.config.Position }, Enum.EasingStyle.Quint) end
-        if arrowBubble then Tween(arrowBubble, .45, { Size = o.arrow.Size, Position = o.arrow.Position }, Enum.EasingStyle.Quint) end
-        Tween(bubble, .45, { Size = o.title.Size, Position = o.title.Position }, Enum.EasingStyle.Quint)
-        Tween(titleHalo, .45, {
+        -- One shared timing for the whole flip so every surface departs and
+        -- arrives together; InOut (rather than Out) lets it ease in as well as
+        -- settle, which reads as a single smooth motion instead of a snap.
+        local FLIP, ESTYLE, EDIR = .55, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut
+        Tween(menuBg, FLIP, { Size = o.panel.Size, Position = o.panel.Position }, ESTYLE, EDIR)
+        Tween(tabBubble, FLIP, { Size = o.rail.Size, Position = o.rail.Position }, ESTYLE, EDIR)
+        if configBtn then Tween(configBtn, FLIP, { Size = o.config.Size, Position = o.config.Position }, ESTYLE, EDIR) end
+        if arrowBubble then Tween(arrowBubble, FLIP, { Size = o.arrow.Size, Position = o.arrow.Position }, ESTYLE, EDIR) end
+        Tween(bubble, FLIP, { Size = o.title.Size, Position = o.title.Position }, ESTYLE, EDIR)
+        Tween(titleHalo, FLIP, {
             Size = UDim2.fromOffset(o.title.Size.X.Offset + 8, o.title.Size.Y.Offset + 8),
             Position = UDim2.fromOffset(o.title.Position.X.Offset - 4, o.title.Position.Y.Offset - 4),
-        }, Enum.EasingStyle.Quint)
-        Tween(titleLabel, .45, { TextSize = o.titleText }, Enum.EasingStyle.Quint)
-        Tween(tabTitleBubble, .45, { Size = o.tabTitle.Size, Position = o.tabTitle.Position }, Enum.EasingStyle.Quint)
-        Tween(tabTitle, .45, { TextSize = o.tabTitleText }, Enum.EasingStyle.Quint)
-        Tween(searchFrame, .45, { Size = o.search.Size, Position = o.search.Position }, Enum.EasingStyle.Quint)
-        Tween(subHolder, .45, { Size = o.sub.Size, Position = o.sub.Position }, Enum.EasingStyle.Quint)
-        Tween(pageHolder, .45, { Size = o.page.Size, Position = o.page.Position }, Enum.EasingStyle.Quint)
+        }, ESTYLE, EDIR)
+        Tween(titleLabel, FLIP, { TextSize = o.titleText }, ESTYLE, EDIR)
+        Tween(tabTitleBubble, FLIP, { Size = o.tabTitle.Size, Position = o.tabTitle.Position }, ESTYLE, EDIR)
+        Tween(tabTitle, FLIP, { TextSize = o.tabTitleText }, ESTYLE, EDIR)
+        Tween(searchFrame, FLIP, { Size = o.search.Size, Position = o.search.Position }, ESTYLE, EDIR)
+        Tween(subHolder, FLIP, { Size = o.sub.Size, Position = o.sub.Position }, ESTYLE, EDIR)
+        Tween(pageHolder, FLIP, { Size = o.page.Size, Position = o.page.Position }, ESTYLE, EDIR)
         dragArea.Size = UDim2.fromOffset(o.dragW, 56)
         reflowColumns(o.colW)
-        -- Keep the rail spacing in step while the bubble animates to its new size.
-        task.spawn(function()
-            for _ = 1, 16 do layoutRail(); task.wait(0.03) end
-            layoutRail()
-        end)
+        -- Reflect the new mode straight away; the Size hook above keeps the rail
+        -- spacing in step with the bubble every frame from here on.
+        layoutRail()
     end
 
     -- Tapping the profile picture in a group header flips the rail between the
@@ -1670,8 +1709,9 @@ function Library:CreateWindow(cfg)
         -- top-right corner (drag here to move the script).
         local moveHandle = New("TextButton", {
             Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 58, 12),
-            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = main,
-        }, { Corner(14), Stroke() })
+            AutoButtonColor = false, Text = "", Parent = main,
+        }, { Corner(14) })
+        glassControl(moveHandle, 14)
         local moveGlyph = New("Frame", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = moveHandle })
         for _, d in ipairs({ { 0, -9, 0 }, { 9, 0, 90 }, { 0, 9, 180 }, { -9, 0, 270 } }) do
@@ -1681,8 +1721,8 @@ function Library:CreateWindow(cfg)
                 Rotation = d[3], Parent = moveGlyph })
         end
         moveHandle.InputBegan:Connect(begin)
-        moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
-        moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
+        moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundTransparency = 0.72 }, Enum.EasingStyle.Quint) end)
+        moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint) end)
         UserInputService.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - dragStart
@@ -1922,21 +1962,21 @@ function Library:CreateWindow(cfg)
             glassSheen(arrowBubble, 20, 100)
             arrowBtn = New("TextButton", {
                 Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6),
-                BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.35,
                 AutoButtonColor = false, Text = "", Parent = arrowBubble,
-            }, { Corner(14), Stroke() })
+            }, { Corner(14) })
+            glassControl(arrowBtn, 14)
             arrowGlyph = Label({
                 Text = "◀▶", TextSize = 17, Font = Theme.FontBold, TextColor3 = Theme.Accent,
                 TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
                 Size = UDim2.fromOffset(38, 22), AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = arrowBtn,
             })
-            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.1 }, Enum.EasingStyle.Quint) end)
-            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.35 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseEnter:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.72 }, Enum.EasingStyle.Quint) end)
+            arrowBtn.MouseLeave:Connect(function() Tween(arrowBtn, .2, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint) end)
             -- A click swaps the visible tab group (1 <-> 2).
             arrowBtn.InputBegan:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.1 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.72 }, Enum.EasingStyle.Quint)
             end)
             arrowBtn.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -1945,7 +1985,7 @@ function Library:CreateWindow(cfg)
                     Tween(arrowGlyph, .45, { Rotation = (currentGroup == 2) and 180 or 0 }, Enum.EasingStyle.Back)
                 end
                 applyGroups(true)
-                Tween(arrowBtn, .2, { BackgroundTransparency = 0.35 }, Enum.EasingStyle.Quint)
+                Tween(arrowBtn, .2, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint)
             end)
         end
 
@@ -2021,9 +2061,9 @@ function Library:CreateWindow(cfg)
         -- dark strip; each section button wears the same liquid-glass look as the
         -- tab rail buttons -- a translucent accent tint under a bright top light
         -- with a crisp hairline rim -- and the active one's accent fill swells in.
-        local subBarStroke = Stroke(Theme.Accent, 0.72)
+        local subBarStroke = Stroke(Theme.Border, 0.85)
         local subBar = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45,
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
         }, { Corner(13), subBarStroke })
         -- Lays the section buttons out, in-set a little from the bar's edge so
@@ -2354,17 +2394,19 @@ function Library:CreateWindow(cfg)
                     -- title starts flush at the panel's left padding.
                     Label({ Text = string.upper(gname), TextTransparency = 0.5, Font = Theme.FontBold, TextSize = Theme.TextSize, Size = UDim2.fromOffset(gw, 20), Position = UDim2.fromOffset(12, 0), Parent = holder })
                 end
-                local boxStroke = Stroke(Theme.Border, 0.78)
+                local boxStroke = Stroke(Theme.Border, 0.85)
                 -- Every menu panel wears the same chasing light band as the tab
                 -- bubble: makeGlow adds the moving highlight (and keeps it following
                 -- the theme) while boxPulses makes it breathe on the shared loop.
                 makeGlow(boxStroke)
                 table.insert(boxPulses, boxStroke)
+                -- Same dark liquid-glass sheet as the tab rail bubble.
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, boxY),
                     AutomaticSize = Enum.AutomaticSize.Y,
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), boxStroke })
+                glassSheen(box, 14, 118)
                 -- Floating effect: a soft drop shadow tucked just below the panel,
                 -- so every menu reads as though it hovers above the page instead
                 -- of being painted flat onto it.
@@ -2376,8 +2418,6 @@ function Library:CreateWindow(cfg)
                 local function syncShadow() shadow.Size = box.Size end
                 syncShadow()
                 box:GetPropertyChangedSignal("Size"):Connect(syncShadow)
-                -- Panel tint follows the active theme (bright accent -> deep shade).
-                themedGradient({ Rotation = 0, Parent = box }, panelTint)
                 -- Plain auto-sizing container (not a scroller): the panel is always
                 -- exactly as tall as its contents, so nothing is ever clipped.
                 local list = New("Frame", {
@@ -2404,10 +2444,11 @@ function Library:CreateWindow(cfg)
                 local function buildColorPicker(prev, defaultColor, flagName, callback, alphaDefault)
                     local h, s, v = (defaultColor or Color3.new(1, 1, 1)):ToHSV()
                     local alpha = alphaDefault or 1
+                    -- Popup wears the same dark glass sheet as the rail bubble.
                     local pop = New("Frame", {
                         Visible = false, ZIndex = 60, Size = UDim2.fromOffset(180, 214),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = gui,
-                    }, { Corner(4), Stroke() })
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = gui,
+                    }, { Corner(6), Stroke(Theme.Border, 0.85) })
                     local sv = New("ImageButton", {
                         ZIndex = 61, Size = UDim2.fromOffset(164, 164), Position = UDim2.fromOffset(8, 8),
                         BackgroundColor3 = Color3.fromHSV(h, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
@@ -2507,15 +2548,24 @@ function Library:CreateWindow(cfg)
                         }, { Corner(8) })
                         buildColorPicker(prev, o.Color, o.ColorFlag, o.ColorCallback, o.ColorAlpha)
                     end
-                    -- Glass switch: a rounded track that a liquid accent fill floods
-                    -- when the toggle is on, ringed by an accent halo, with a bright
-                    -- knob that slides across and carries a small state dot.
-                    local trackStroke = Stroke()
+                    -- Glass switch: the same liquid-glass shell as a tab button -- a
+                    -- translucent accent sheet under a bright top light with a
+                    -- hairline accent rim. An inner accent fill floods across when
+                    -- the toggle turns on, and a bright knob slides across.
+                    local trackStroke = Stroke(Theme.Accent, 0.85); trackStroke.Thickness = 1.5
                     local sw = New("TextButton", {
                         Size = UDim2.fromOffset(42, 22), Position = UDim2.new(1, -42, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86,
                         AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(100), trackStroke })
+                    -- Bright top light across the upper half.
+                    New("Frame", {
+                        Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+                        BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = sw,
+                    }, { Corner(100), New("UIGradient", { Rotation = 90,
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
+                        }) }) })
                     local swFill = New("Frame", {
                         Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = sw,
                     }, { Corner(100) })
@@ -2545,8 +2595,7 @@ function Library:CreateWindow(cfg)
                         Tween(knob, .3, { Position = UDim2.new(0, v and 30 or 12, 0.5, 0) }, Enum.EasingStyle.Back)
                         Tween(knobDot, .25, { BackgroundColor3 = v and Theme.Accent or Theme.TextDisabled,
                             Size = UDim2.fromOffset(v and 6 or 4, v and 6 or 4) }, e)
-                        Tween(trackStroke, .28, { Color = v and Theme.Accent or Theme.Border,
-                            Transparency = v and 0.4 or Theme.BorderTransparency }, e)
+                        Tween(trackStroke, .28, { Transparency = v and 0.4 or 0.85 }, e)
                         Tween(swGlow, .28, { Transparency = v and 0.25 or 1 }, e)
                         lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
                         flag(o.Flag, v)
@@ -2569,10 +2618,12 @@ function Library:CreateWindow(cfg)
                     local suffix = o.Suffix or ""
                     local r = row(26, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -152, 1, 0), Parent = r })
+                    -- Track wears the same dark glass sheet as the tab rail.
                     local bar = New("TextButton", {
                         Size = UDim2.fromOffset(104, 10), Position = UDim2.new(1, -152, 0, 8),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(5), Stroke(Theme.Border, 0.88) })
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40,
+                        AutoButtonColor = false, Text = "", Parent = r,
+                    }, { Corner(5), Stroke(Theme.Border, 0.85) })
                     -- Liquid fill: a themed gradient that swells as the value rises,
                     -- edged with a soft accent glow.
                     local fillGlow = Stroke(Theme.Accent, 0.5); fillGlow.Thickness = 3
@@ -2622,8 +2673,8 @@ function Library:CreateWindow(cfg)
                     }, { Corner(100) })
                     local box = New("Frame", {
                         Size = UDim2.fromOffset(34, 22), Position = UDim2.new(1, -34, 0, 2),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(8), Stroke() })
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = r,
+                    }, { Corner(8), Stroke(Theme.Border, 0.85) })
                     local vt = Label({ Text = "", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local obj = {}
                     function obj:Set(v, instant)
@@ -2674,10 +2725,10 @@ function Library:CreateWindow(cfg)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local box = New("TextButton", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
-                    }, { Corner(10), Stroke() })
-                    -- Glass sheen on the closed list so it matches the rest of the menu.
-                    glassSheen(box, 10, 115)
+                        AutoButtonColor = false, Text = "", ClipsDescendants = true, Parent = r,
+                    }, { Corner(10) })
+                    -- The closed list wears the same accent glass as a tab button.
+                    glassControl(box, 10)
                     local pv = Label({ Text = selText(), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
                         Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), ZIndex = 2, Parent = box })
                     local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
@@ -2686,10 +2737,10 @@ function Library:CreateWindow(cfg)
 
                     local popup = New("ScrollingFrame", {
                         Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
-                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.05, BorderSizePixel = 0,
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, BorderSizePixel = 0,
                         ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
-                    }, { Corner(12), Stroke(Theme.Accent, 0.75),
+                    }, { Corner(12), Stroke(Theme.Border, 0.85),
                         New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }),
                         New("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4),
                             PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }) })
@@ -2801,8 +2852,8 @@ function Library:CreateWindow(cfg)
                     function obj:Get() return sel end
                     function obj:IsOpen() return open end
                     openDropdowns[obj] = true
-                    box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }) end)
-                    box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive }) end)
+                    box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundTransparency = 0.72 }) end)
+                    box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundTransparency = 0.86 }) end)
                     box.MouseButton1Click:Connect(function() if open then obj:Close() else obj:Open() end end)
                     UserInputService.InputBegan:Connect(function(i)
                         if open and i.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -2824,8 +2875,9 @@ function Library:CreateWindow(cfg)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local frame = New("Frame", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(8), Stroke() })
+                        Parent = r,
+                    }, { Corner(8) })
+                    glassControl(frame, 8)
                     local tb = New("TextBox", {
                         Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), BackgroundTransparency = 1,
                         Text = o.Default or "", PlaceholderText = o.Placeholder or "", ClearTextOnFocus = false,
@@ -2833,12 +2885,11 @@ function Library:CreateWindow(cfg)
                         PlaceholderColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
                         ClipsDescendants = true, Parent = frame,
                     })
-                    local mid = Theme.FrameInactive:Lerp(Theme.FrameActive, .5)
-                    frame.MouseEnter:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .25) }) end end)
-                    frame.MouseLeave:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive }) end end)
-                    tb.Focused:Connect(function() Tween(frame, .2, { BackgroundColor3 = mid }) end)
+                    frame.MouseEnter:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundTransparency = 0.74 }) end end)
+                    frame.MouseLeave:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundTransparency = 0.86 }) end end)
+                    tb.Focused:Connect(function() Tween(frame, .2, { BackgroundTransparency = 0.68 }) end)
                     tb.FocusLost:Connect(function(enter)
-                        Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive })
+                        Tween(frame, .2, { BackgroundTransparency = 0.86 })
                         flag(o.Flag, tb.Text)
                         if o.Callback then task.spawn(o.Callback, tb.Text, enter) end
                     end)
@@ -2953,11 +3004,14 @@ function Library:CreateWindow(cfg)
                     local key = o.Default
                     local r = row(20, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -75, 1, 0), Parent = r })
+                    -- Keycap wears the tab-button glass (translucent accent sheet
+                    -- under a bright top light with a hairline accent rim).
                     local b = New("TextButton", {
-                        Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
+                        Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0),
                         AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 14,
-                        TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(8), Stroke() })
+                        TextColor3 = Theme.Text, Parent = r,
+                    }, { Corner(8) })
+                    glassControl(b, 8)
                     local obj = {}
                     function obj:Set(v)
                         key = v
@@ -2997,9 +3051,9 @@ function Library:CreateWindow(cfg)
                     o = o or {}
                     local r = row(o.Height or 200, o.Name or "Viewport")
                     local holder = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = o.Background or Theme.FrameInactive,
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = o.Background or Theme.WindowBg,
                         BackgroundTransparency = 0, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(o.Radius or 12), Stroke() })
+                    }, { Corner(o.Radius or 12), Stroke(Theme.Border, 0.85) })
                     local vp = New("ViewportFrame", {
                         Name = "Preview", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
                         BorderSizePixel = 0, Parent = holder,
@@ -3030,9 +3084,9 @@ function Library:CreateWindow(cfg)
                     local h = o.Height or 74
                     local r = row(h, o.Name)
                     local card = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.FrameInactive,
-                        BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(12), Stroke() })
+                        Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, Parent = r,
+                    }, { Corner(12) })
+                    glassPanel(card, 12)
                     Label({ Text = string.upper(o.Name or ""), Font = Theme.Font, TextSize = 14, TextColor3 = Theme.TextDisabled,
                         Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 10),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = card })
@@ -3062,10 +3116,9 @@ function Library:CreateWindow(cfg)
                     local h = o.Height or 84
                     local r = row(h, o.Name)
                     local card = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                        BackgroundTransparency = 0.32, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(14), Stroke() })
-                    themedGradient({ Rotation = 0, Parent = card }, panelTint)
+                        Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, Parent = r,
+                    }, { Corner(14) })
+                    glassPanel(card, 14)
                     -- Accent hairline across the top of the card.
                     New("Frame", {
                         Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
@@ -3128,10 +3181,10 @@ function Library:CreateWindow(cfg)
                     local h = o.Height or 100
                     local r = row(h, o.Name)
                     local screen = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
-                        BackgroundTransparency = 0.25, BorderSizePixel = 0,
+                        Size = UDim2.fromScale(1, 1), BorderSizePixel = 0,
                         ClipsDescendants = true, Parent = r,
-                    }, { Corner(12), Stroke(Theme.Accent, 0.35) })
+                    }, { Corner(12) })
+                    glassPanel(screen, 12)
                     buildLifeline(screen, COL_W - 24, h, o)
                 end
 
@@ -3156,16 +3209,16 @@ function Library:CreateWindow(cfg)
                     local bx, by = isBubble and 14 or 0, isBubble and 12 or 0
                     local col = New("Frame", {
                         Size = UDim2.fromOffset(w + bx * 2, h + topPad + by * 2),
-                        BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = isBubble and 0.32 or 1,
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = isBubble and 0.40 or 1,
                         LayoutOrder = o.Order or 0, Parent = parent,
                     }, isBubble and { Corner(14) } or nil)
                     local root = col
                     if isBubble then
-                        -- Same skin as the FPS/ping + session stat cards: the glass
-                        -- tint, a soft border and an accent hairline along the top.
-                        themedGradient({ Rotation = 0, Parent = col }, panelTint)
-                        local bStroke = Stroke()
+                        -- Same dark liquid-glass sheet as the tab rail bubble,
+                        -- finished with an accent hairline along the top.
+                        local bStroke = Stroke(Theme.Border, 0.85)
                         bStroke.Parent = col
+                        glassSheen(col, 14, 118)
                         New("Frame", {
                             Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
                             BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = col,
@@ -3192,7 +3245,8 @@ function Library:CreateWindow(cfg)
                     local trackH = h - 20 - 22
                     local track = New("TextButton", {
                         Size = UDim2.fromOffset(8, trackH), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, topPad + 26),
-                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = root,
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40,
+                        AutoButtonColor = false, Text = "", Parent = root,
                     }, { Corner(100) })
                     -- Accent fill that rises with the value.
                     local fill = New("Frame", {
@@ -3257,7 +3311,8 @@ function Library:CreateWindow(cfg)
                         local tBtn = New("TextButton", {
                             Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0.5, 0),
                             Position = UDim2.new(0.5, 0, 0, 0),
-                            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = root,
+                            BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40,
+                            AutoButtonColor = false, Text = "", Parent = root,
                         }, { Corner(100), tStroke })
                         local tIcon = Icon(Icons.crown, 16, Theme.TextDisabled, {
                             AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = tBtn })
@@ -3265,15 +3320,17 @@ function Library:CreateWindow(cfg)
                         local tObj = {}
                         function tObj:Set(v)
                             tState = v
-                            Tween(tBtn, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
+                            Tween(tBtn, .3, { BackgroundColor3 = v and Theme.Accent or Theme.WindowBg,
+                                BackgroundTransparency = v and 0.78 or 0.40 }, Enum.EasingStyle.Quint)
                             Tween(tIcon, .3, { ImageColor3 = v and Theme.Text or Theme.TextDisabled }, Enum.EasingStyle.Quint)
-                            Tween(tStroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
+                            Tween(tStroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or 0.85 })
                             flag(tog.Flag, v)
                             if tog.Callback then task.spawn(tog.Callback, v) end
                         end
                         function tObj:Get() return tState end
                         if tState then
                             tBtn.BackgroundColor3 = Theme.Accent
+                            tBtn.BackgroundTransparency = 0.78
                             tIcon.ImageColor3 = Theme.Text
                             tStroke.Color = Theme.Accent; tStroke.Transparency = 0.5
                         end
@@ -3341,13 +3398,13 @@ function Library:CreateWindow(cfg)
                     -- Round reel disc.
                     local disc = New("Frame", {
                         Size = UDim2.fromOffset(d, d), AnchorPoint = Vector2.new(0, 0.5),
-                        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Theme.FrameInactive,
-                        BorderSizePixel = 0, ClipsDescendants = true, Parent = holder,
+                        Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.40, BorderSizePixel = 0, ClipsDescendants = true, Parent = holder,
                     }, { New("UICorner", { CornerRadius = UDim.new(1, 0) }) })
                     themedGradient({ Rotation = 120, Parent = disc }, function()
                         return ColorSequence.new({
                             ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.20)),
-                            ColorSequenceKeypoint.new(1, Theme.FrameInactive:Lerp(Color3.new(0, 0, 0), 0.20)),
+                            ColorSequenceKeypoint.new(1, Theme.WindowBg:Lerp(Color3.new(0, 0, 0), 0.20)),
                         })
                     end)
                     -- Accent ring (also joins the shared glow-pulse loop).
@@ -3440,10 +3497,9 @@ function Library:CreateWindow(cfg)
                     local h = o.Height or 112
                     local r = row(h, o.Name)
                     local card = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                        BackgroundTransparency = 0.32, BorderSizePixel = 0, ClipsDescendants = true, Parent = r,
-                    }, { Corner(14), Stroke() })
-                    themedGradient({ Rotation = 0, Parent = card }, panelTint)
+                        Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ClipsDescendants = true, Parent = r,
+                    }, { Corner(14) })
+                    glassPanel(card, 14)
                     New("Frame", {
                         Size = UDim2.new(1, -28, 0, 2), Position = UDim2.fromOffset(14, 0),
                         BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = card,
@@ -3547,14 +3603,14 @@ function Library:CreateWindow(cfg)
                 -- this vertical offset when it widens the columns.
                 Sub._colY = fullH
 
-                local headStroke = Stroke()
+                local headStroke = Stroke(Theme.Border, 0.85)
                 local box = New("Frame", {
-                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
+                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
+                    BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), headStroke })
                 makeGlow(headStroke)
                 table.insert(boxPulses, headStroke)
-                themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                glassSheen(box, 16, 118)
 
                 local pad = 10
                 local avSize = H - pad * 2
@@ -3651,8 +3707,8 @@ function Library:CreateWindow(cfg)
                 local pcW = 132
                 local pcBubble = New("Frame", {
                     Size = UDim2.fromOffset(pcW, avSize), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -pad, 0, pad),
-                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
-                }, { Corner(14), Stroke() })
+                    BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = box,
+                }, { Corner(14), Stroke(Theme.Border, 0.85) })
                 Label({ Text = "PLAYERS", Font = Theme.Font, TextSize = 12, TextColor3 = Theme.TextDisabled,
                     Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 0, 10),
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = pcBubble })
@@ -3682,8 +3738,8 @@ function Library:CreateWindow(cfg)
                 -- The @username rides in a little rounded chip under the name.
                 local userChip = New("Frame", {
                     Position = UDim2.fromOffset(textX, pad + 38), AutomaticSize = Enum.AutomaticSize.X,
-                    Size = UDim2.fromOffset(0, 18), BackgroundColor3 = Theme.FrameInactive,
-                    BackgroundTransparency = 0.4, BorderSizePixel = 0, Parent = box,
+                    Size = UDim2.fromOffset(0, 18), BackgroundColor3 = Theme.WindowBg,
+                    BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = box,
                 }, {
                     Corner(9),
                     New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }),
@@ -3693,8 +3749,8 @@ function Library:CreateWindow(cfg)
                     Parent = userChip })
                 local idBubble = New("Frame", {
                     Size = UDim2.fromOffset(132, 22), Position = UDim2.fromOffset(textX, pad + 58),
-                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.2, Parent = box,
-                }, { Corner(11), Stroke() })
+                    BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = box,
+                }, { Corner(11), Stroke(Theme.Border, 0.85) })
                 Label({ Text = "ID  " .. tostring(o.GameId or LocalPlayer.UserId), Font = Theme.Font, TextSize = 12,
                     TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1),
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
@@ -3707,11 +3763,11 @@ function Library:CreateWindow(cfg)
                 -- width on every rail change).
                 if graphOn then
                     local lifeX = textX + textW + 14
-                    local lifeStroke = Stroke(Theme.Accent, 0.35)
+                    local lifeStroke = Stroke(Theme.Border, 0.85)
                     local wantLife = o.Lifeline ~= nil and o.Lifeline ~= false
                     local lifeBubble = New("Frame", {
                         Position = UDim2.fromOffset(lifeX, pad),
-                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
+                        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, Parent = box,
                     }, { Corner(14), lifeStroke })
                     local function sizeLife(colW)
                         local lifeW = math.max((colW * 2 + 8) - (lifeX + pad + pcW + 14), 90)
@@ -3773,14 +3829,14 @@ function Library:CreateWindow(cfg)
                 Sub.Right.Size = UDim2.fromOffset(COL_W, ch)
                 Sub._colY = fullH
 
-                local boardStroke = Stroke()
+                local boardStroke = Stroke(Theme.Border, 0.85)
                 local box = New("Frame", {
-                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg,
-                    BackgroundTransparency = 0.45, BorderSizePixel = 0, Parent = holder,
+                    Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.WindowBg,
+                    BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(16), boardStroke })
                 makeGlow(boardStroke)
                 table.insert(boxPulses, boardStroke)
-                themedGradient({ Rotation = 0, Parent = box }, panelTint)
+                glassSheen(box, 16, 118)
 
                 Label({ Text = string.upper(o.Title or "PLAYER SEARCH"), Font = Theme.FontBold, TextSize = 15,
                     TextColor3 = Theme.Text, TextTransparency = 0.2,
@@ -3791,10 +3847,10 @@ function Library:CreateWindow(cfg)
 
                 -- ---------- search field ----------
                 local searchH = 44
-                local barStroke = Stroke()
+                local barStroke = Stroke(Theme.Border, 0.85)
                 local searchBar = New("Frame", {
                     Size = UDim2.new(1, -pad * 2, 0, searchH), Position = UDim2.fromOffset(pad, 30),
-                    BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = box,
+                    BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = box,
                 }, { Corner(12), barStroke })
                 -- Drawn magnifier glyph (no asset dependency).
                 local mag = New("Frame", { Size = UDim2.fromOffset(searchH, searchH), BackgroundTransparency = 1, Parent = searchBar })
@@ -3957,9 +4013,9 @@ function Library:CreateWindow(cfg)
                     hud = New("Frame", {
                         Name = "PlayerSearchHUD", Size = UDim2.fromOffset(280, 46), AnchorPoint = Vector2.new(0.5, 1),
                         Position = UDim2.new(0.5, 0, 1, -30), BackgroundColor3 = Theme.WindowBg,
-                        BackgroundTransparency = 0.08, BorderSizePixel = 0, Visible = false, ZIndex = 100,
+                        BackgroundTransparency = 0.40, BorderSizePixel = 0, Visible = false, ZIndex = 100,
                         Parent = Window.Gui,
-                    }, { Corner(14), Stroke(Theme.Accent, 0.4) })
+                    }, { Corner(14), Stroke(Theme.Border, 0.85) })
                     New("Frame", {
                         Size = UDim2.new(0, 3, 1, -16), AnchorPoint = Vector2.new(0, 0.5),
                         Position = UDim2.new(0, 9, 0.5, 0), BackgroundColor3 = Theme.Accent,
@@ -3976,15 +4032,15 @@ function Library:CreateWindow(cfg)
                     local function hudButton(rightOffset, labelText)
                         local b = New("TextButton", {
                             Size = UDim2.fromOffset(44, 28), AnchorPoint = Vector2.new(1, 0.5),
-                            Position = UDim2.new(1, -rightOffset, 0.5, 0), BackgroundColor3 = Theme.Button,
-                            BackgroundTransparency = 0.1, AutoButtonColor = false, Text = labelText,
+                            Position = UDim2.new(1, -rightOffset, 0.5, 0), BackgroundColor3 = Theme.Accent,
+                            BackgroundTransparency = 0.78, AutoButtonColor = false, Text = labelText,
                             Font = Theme.FontBold, TextSize = 11, TextColor3 = Theme.Text, ZIndex = 101, Parent = hud,
-                        }, { Corner(100), Stroke(Theme.Border, 0.85) })
-                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
-                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                        }, { Corner(100), Stroke(Theme.Accent, 0.6) })
+                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundTransparency = 0.62 }) end)
+                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundTransparency = 0.78 }) end)
                         return b
                     end
-                    local stopBtn = hudButton(10, "Stop"); stopBtn.TextColor3 = Theme.Accent
+                    local stopBtn = hudButton(10, "Stop"); stopBtn.TextColor3 = Theme.Text
                     local nextBtn = hudButton(10 + 44 + 5, "Next")
                     local prevBtn = hudButton(10 + (44 + 5) * 2, "Prev")
 
@@ -4155,8 +4211,8 @@ function Library:CreateWindow(cfg)
                     local key = entry.UserId or entry.Name
                     local pinnedNow = isPinned(entry)
                     local row = New("Frame", {
-                        Name = "Row", Size = UDim2.new(1, -6, 0, rowH), BackgroundColor3 = Theme.FrameInactive,
-                        BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = list,
+                        Name = "Row", Size = UDim2.new(1, -6, 0, rowH), BackgroundColor3 = Theme.WindowBg,
+                        BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = list,
                     }, { Corner(12), Stroke(Theme.Border, 0.85) })
 
                     -- avatar with a ring whose gradient is spun, so a bright streak
@@ -4219,11 +4275,11 @@ function Library:CreateWindow(cfg)
                     local idBubble = New("TextButton", {
                         Size = UDim2.fromOffset(idW, 24), AnchorPoint = Vector2.new(1, .5),
                         Position = UDim2.new(1, -(clusterR + studsW + gapB), .5, 0),
-                        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.78,
                         AutoButtonColor = false, Text = "", Parent = row,
                     }, { Corner(100), Stroke(Theme.Accent, 0.55) })
                     local idLbl = Label({ Text = tostring(uid or "?"), Font = Theme.FontBold, TextSize = 12,
-                        TextColor3 = Theme.Accent, Size = UDim2.fromScale(1, 1),
+                        TextColor3 = Theme.Text, Size = UDim2.fromScale(1, 1),
                         TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
                     -- ping bubble: sits just left of the id bubble. Its value is
@@ -4232,9 +4288,9 @@ function Library:CreateWindow(cfg)
                     local pingBubble = New("Frame", {
                         Size = UDim2.fromOffset(pingW, 24), AnchorPoint = Vector2.new(1, .5),
                         Position = UDim2.new(1, -(clusterR + studsW + gapB + idW + gapB), .5, 0),
-                        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1, BorderSizePixel = 0, Parent = row,
-                    }, { Corner(100), Stroke(Theme.Border, 0.7) })
-                    local pingLbl = Label({ Text = "-", Font = Theme.FontBold, TextSize = 12, TextColor3 = Theme.TextDisabled,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.78, BorderSizePixel = 0, Parent = row,
+                    }, { Corner(100), Stroke(Theme.Accent, 0.6) })
+                    local pingLbl = Label({ Text = "-", Font = Theme.FontBold, TextSize = 12, TextColor3 = Theme.Text,
                         Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Parent = pingBubble })
 
                     -- studs read-out (right cluster, left of the id bubble)
@@ -4259,12 +4315,12 @@ function Library:CreateWindow(cfg)
                     local function mkBtn(rightOffset, drawer)
                         local b = New("TextButton", {
                             Size = UDim2.fromOffset(btnS, btnS), AnchorPoint = Vector2.new(1, .5),
-                            Position = UDim2.new(1, -rightOffset, .5, 0), BackgroundColor3 = Theme.Button,
-                            BackgroundTransparency = 0.1, AutoButtonColor = false, Text = "", Parent = row,
-                        }, { Corner(100), Stroke(Theme.Border, 0.85) })
+                            Position = UDim2.new(1, -rightOffset, .5, 0), BackgroundColor3 = Theme.Accent,
+                            BackgroundTransparency = 0.78, AutoButtonColor = false, Text = "", Parent = row,
+                        }, { Corner(100), Stroke(Theme.Accent, 0.6) })
                         drawer(b)
-                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
-                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                        b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundTransparency = 0.66 }) end)
+                        b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundTransparency = 0.78 }) end)
                         return b
                     end
                     -- Row actions fire on the initial press (mouse or touch) rather
@@ -4282,12 +4338,12 @@ function Library:CreateWindow(cfg)
                     local starBtn = mkBtn(btnR, function(b)
                         drawStar(b, pinnedNow and Theme.Accent or Theme.TextDisabled)
                     end)
-                    if pinnedNow then starBtn.BackgroundColor3 = Theme.ButtonActive end
+                    if pinnedNow then starBtn.BackgroundTransparency = 0.55 end
                     local tpBtn  = mkBtn(btnR + (btnS + gapB), drawArrow)
                     local eyeBtn = mkBtn(btnR + (btnS + gapB) * 2, drawEye)
 
-                    idBubble.MouseEnter:Connect(function() Tween(idBubble, .15, { BackgroundColor3 = Theme.ButtonHovered, BackgroundTransparency = 0 }) end)
-                    idBubble.MouseLeave:Connect(function() Tween(idBubble, .15, { BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1 }) end)
+                    idBubble.MouseEnter:Connect(function() Tween(idBubble, .15, { BackgroundTransparency = 0.66 }) end)
+                    idBubble.MouseLeave:Connect(function() Tween(idBubble, .15, { BackgroundTransparency = 0.78 }) end)
                     bind(idBubble, function()
                         pulse(idBubble)
                         local clip = setclipboard or toclipboard

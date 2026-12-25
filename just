@@ -3699,13 +3699,16 @@ function Library:CreateWindow(cfg)
                     TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1),
                     TextXAlignment = Enum.TextXAlignment.Center, Parent = idBubble })
 
-                -- Optional live FPS / ping history graph sitting between the identity
-                -- block and the player-count bubble. Its width spans the leftover
-                -- space, so it grows when the rail is at the top and the page
-                -- widens (rebuilt at the new width on every rail change).
+                -- Optional live monitor sitting between the identity block and the
+                -- player-count bubble. With Lifeline set it draws the cosmetic ECG
+                -- heartbeat (the header's original look); with StatGraph it draws the
+                -- FPS / ping read-out. Its width spans the leftover space, so it grows
+                -- when the rail is at the top and the page widens (rebuilt at the new
+                -- width on every rail change).
                 if graphOn then
                     local lifeX = textX + textW + 14
                     local lifeStroke = Stroke(Theme.Accent, 0.35)
+                    local wantLife = o.Lifeline ~= nil and o.Lifeline ~= false
                     local lifeBubble = New("Frame", {
                         Position = UDim2.fromOffset(lifeX, pad),
                         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.25, Parent = box,
@@ -3713,15 +3716,19 @@ function Library:CreateWindow(cfg)
                     local function sizeLife(colW)
                         local lifeW = math.max((colW * 2 + 8) - (lifeX + pad + pcW + 14), 90)
                         lifeBubble.Size = UDim2.fromOffset(lifeW, avSize)
-                        -- Rebuild the graph so it fills the new width; the previous
+                        -- Rebuild the content so it fills the new width; the previous
                         -- screen's sampling loop ends once it is destroyed.
-                        local old = lifeBubble:FindFirstChild("StatGraph")
+                        local old = lifeBubble:FindFirstChild("Lifeline") or lifeBubble:FindFirstChild("StatGraph")
                         if old then old:Destroy() end
                         local graph = New("Frame", {
-                            Name = "StatGraph", Size = UDim2.new(1, -16, 1, -16), Position = UDim2.fromOffset(8, 8),
-                            BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
+                            Name = wantLife and "Lifeline" or "StatGraph", Size = UDim2.new(1, -16, 1, -16),
+                            Position = UDim2.fromOffset(8, 8), BackgroundTransparency = 1, ClipsDescendants = true, Parent = lifeBubble,
                         })
-                        buildStatGraph(graph, lifeW - 16, avSize - 16, { Padding = 8, Points = 40 })
+                        if wantLife then
+                            buildLifeline(graph, lifeW - 16, avSize - 16, { Padding = 10 })
+                        else
+                            buildStatGraph(graph, lifeW - 16, avSize - 16, { Padding = 8, Points = 40 })
+                        end
                     end
                     sizeLife(COL_W)
                     Sub._headers = Sub._headers or {}

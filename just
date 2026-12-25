@@ -1060,10 +1060,12 @@ function Library:CreateWindow(cfg)
     end
 
     -- The menu's content sheet wears the SAME material as the rail bubble: a dark
-    -- translucent pane with a hairline border rim, a sheen and the chasing glow.
+    -- pane with a hairline border rim, a sheen and the chasing glow. Its
+    -- transparency is kept low so the sheet behind the menus stays readable
+    -- against gameplay instead of letting everything show through.
     local menuBg = New("Frame", {
         Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.fromOffset(PANEL_X, 0),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.40, BorderSizePixel = 0, Parent = main,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = main,
     }, { Corner(CORNER) })
     local menuStroke = New("UIStroke", {
         Color = Theme.Border, Transparency = 0.85, Thickness = 1.5,

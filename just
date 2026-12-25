@@ -1213,7 +1213,6 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(130, 42), Position = UDim2.fromOffset(CONTENT_X, 12),
         BackgroundColor3 = Theme.Button, BorderSizePixel = 0, Parent = main,
     }, { Corner(28), titleStroke })
-    makeGlow(titleStroke)
     -- Deep accent wash so the pill reads as its own lit sheet of glass.
     themedGradient({ Rotation = 90, Parent = bubble }, function()
         local a = Theme.Accent
@@ -1279,12 +1278,18 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Travels the edge-lightning band around every themed border
+    -- Travels the edge-lightning band around every themed border. It only ticks
+    -- while the window is actually drawn (open AND visible) — each tick
+    -- re-rasterises the gradient on every stroked border, so idling it whenever
+    -- the menu is closed is what keeps it from heating things up in the
+    -- background. 20 Hz (was 33 Hz) reads just as smooth: the band's speed is
+    -- driven by the accumulated clock, not the tick count, so it moves at the
+    -- same rate with fewer raster passes.
     task.spawn(function()
         local clock = 0
         while main.Parent do
-            if menuOpen then
-                clock += task.wait(0.03)
+            if menuOpen and main.Visible then
+                clock += task.wait(0.05)
                 local rot = (clock * 120) % 360
                 for _, g in ipairs(themeGlows) do g.Rotation = rot end
             else
@@ -1293,83 +1298,19 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Shows only the tab the user is currently on, in a pill styled like the
-    -- top-left wordmark: a deep accent wash over a glowing accent rim, a crown,
-    -- a white -> accent gradient title and an accent underline that shines.
-    local tabTitleStroke = Stroke(Theme.Accent, 0.5)
+    -- Shows only the tab the user is currently on, in a simple glass pill.
     local tabTitleBubble = New("Frame", {
         Size = UDim2.fromOffset(248, 42), Position = UDim2.fromOffset(CONTENT_X + 116, 12),
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.05,
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1,
         ClipsDescendants = true, Parent = main,
-    }, { Corner(28), tabTitleStroke })
-    makeGlow(tabTitleStroke)
-    -- Deep accent wash so the pill reads as its own lit sheet of glass.
-    themedGradient({ Rotation = 90, Parent = tabTitleBubble }, function()
-        local a = Theme.Accent
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, a:Lerp(Color3.new(0, 0, 0), 0.52)),
-            ColorSequenceKeypoint.new(1, a:Lerp(Color3.new(0, 0, 0), 0.86)),
-        })
-    end)
-    -- Sheen band that periodically drifts across the pill.
-    local tbSheenClip = New("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, Parent = tabTitleBubble,
-    }, { Corner(28) })
-    local tbSheenBar = New("Frame", {
-        Size = UDim2.fromOffset(26, 96), Position = UDim2.fromOffset(-40, -26), Rotation = 18,
-        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.78, BorderSizePixel = 0, Parent = tbSheenClip,
-    }, { Corner(100) })
-    task.spawn(function()
-        while tabTitleBubble.Parent do
-            if menuOpen then
-                tbSheenBar.Position = UDim2.fromOffset(-40, -26)
-                Tween(tbSheenBar, 0.9, { Position = UDim2.fromOffset(300, -26) }, Enum.EasingStyle.Quad)
-                task.wait(3.2)
-            else
-                task.wait(0.4)
-            end
-        end
-    end)
-    -- Crown with a faint double-image glow behind it, matching the wordmark.
-    Icon(Icons.crown, 24, Theme.Accent, {
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), ImageTransparency = 0.78, Parent = tabTitleBubble })
-    Icon(Icons.crown, 16, Theme.Accent, {
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Parent = tabTitleBubble })
+    }, { Corner(28), Stroke() })
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 22, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(30, -1), Parent = tabTitleBubble })
-    themedGradient({ Rotation = 0, Parent = tabTitle }, function()
-        local a = Theme.Accent
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
-            ColorSequenceKeypoint.new(0.55, a:Lerp(Color3.new(1, 1, 1), 0.5)),
-            ColorSequenceKeypoint.new(1.0, a),
-        })
-    end)
-    New("UIStroke", { Color = Theme.WindowBg, Transparency = 0.3, Thickness = 1.5, Parent = tabTitle })
-    -- Accent underline tucked under the name, with a highlight that sweeps it.
-    local tbUnderline = New("Frame", {
-        Size = UDim2.fromOffset(70, 2), Position = UDim2.fromOffset(30, 34),
-        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = tabTitleBubble,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, -1), Parent = tabTitleBubble })
+    -- Accent underline tucked under the name.
+    New("Frame", {
+        Size = UDim2.fromOffset(70, 2), Position = UDim2.fromOffset(16, 34),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = tabTitleBubble,
     }, { Corner(100) })
-    themedGradient({
-        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
-        Parent = tbUnderline,
-    }, accentSolid)
-    local tbShine = New("Frame", {
-        Size = UDim2.fromOffset(16, 2), Position = UDim2.new(0, -16, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-        BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = tbUnderline,
-    }, { Corner(100) })
-    task.spawn(function()
-        while tabTitleBubble.Parent do
-            if menuOpen then
-                tbShine.Position = UDim2.new(0, -16, 0, 0)
-                Tween(tbShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
-                task.wait(2.6)
-            else
-                task.wait(0.4)
-            end
-        end
-    end)
     -- Pop the bubble each time a new tab is picked (see Tab:Select).
     Window.TabTitleScale = New("UIScale", { Scale = 1, Parent = tabTitleBubble })
 
@@ -1606,20 +1547,22 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(CONTENT_W, 377), Position = UDim2.fromOffset(CONTENT_X, 108),
         BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
     })
-    local fade = New("CanvasGroup", {
+    -- Plain frame, not a CanvasGroup: a CanvasGroup here would be a second
+    -- offscreen buffer nested inside the window's own CanvasGroup, so every
+    -- frame of an open menu paid for two full compositing passes. The
+    -- rise-and-settle animation below reads the same without it.
+    local fade = New("Frame", {
         Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
         BackgroundTransparency = 1, Parent = pageHolder,
     })
     local fadeScale = New("UIScale", { Scale = 1, Parent = fade })
 
-    -- New fade-in whenever a tab / subtab page is shown: the panels fade up from
+    -- New rise-in whenever a tab / subtab page is shown: the panels slide up from
     -- a touch below and slightly small, then swell back to full size like a drop
     -- of liquid glass settling, so tapping a tab reads as the content rising into
     -- view instead of a hard cut.
     local function animatePage()
-        fade.GroupTransparency = 1
         fade.Position = UDim2.new(0.5, 0, 0.5, 24)
-        Tween(fade, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         Tween(fade, 0.62, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
         fadeScale.Scale = 0.9
         Tween(fadeScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -1833,7 +1776,6 @@ function Library:CreateWindow(cfg)
     end)
 
     local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
-    local tbScale = New("UIScale", { Scale = 1, Parent = toggleBtn })
 
     -- Halo behind the button, used for the touch "glow pulse"
     local tbGlow = New("Frame", {
@@ -1855,16 +1797,6 @@ function Library:CreateWindow(cfg)
     toggleBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             pulse()
-        end
-    end)
-
-    -- Idle breathing animation so the button feels alive
-    task.spawn(function()
-        while toggleBtn.Parent do
-            Tween(tbScale, 1.3, { Scale = 1.05 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-            task.wait(1.3)
-            Tween(tbScale, 1.3, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-            task.wait(1.3)
         end
     end)
 
@@ -6936,7 +6868,11 @@ local function buildESP(Window, Tab, IconSet)
         Callback = function(v) if ready then setThrottle() end end })
     nolagG:AddCheckbox({ Name = "GC Hint", Flag = "nl_gc", Notify = false,
         Callback = function(v) if ready then setGCHint(v) end end })
-    nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false,
+    -- On by default: Bloom / DepthOfField / SunRays / ColorCorrection / MotionBlur
+    -- are full-screen shader passes that run every single frame for the whole
+    -- session, whether or not the menu is open. They are the one heat source that
+    -- never idles, so we strip them unless the user explicitly wants them back.
+    nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false, Default = true,
         Callback = function(v) if ready then setKillHeavy() end end })
     end
     buildPlayerAndPerfTabs()
@@ -6952,6 +6888,13 @@ local function buildESP(Window, Tab, IconSet)
         if v:IsA("PostEffect") then RefreshLighting() end
     end))
 
+    -- Apply the performance flags once now. The checkboxes set their flags
+    -- silently during the build above (their callbacks are gated on `ready`), so
+    -- without this the default "Kill Heavy Post FX" would only take effect the
+    -- first time the user toggled something. Effects that are already in the
+    -- place when we join are not reported by Lighting.ChildAdded, so this is the
+    -- only chance to strip them at boot.
+    RefreshLighting()
     ready = true
 end
 

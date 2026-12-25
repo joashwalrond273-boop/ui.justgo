@@ -1549,25 +1549,12 @@ function Library:CreateWindow(cfg)
     })
     -- Plain frame, not a CanvasGroup: a CanvasGroup here would be a second
     -- offscreen buffer nested inside the window's own CanvasGroup, so every
-    -- frame of an open menu paid for two full compositing passes. The
-    -- rise-and-settle animation below reads the same without it.
+    -- frame of an open menu paid for two full compositing passes. The pages
+    -- simply swap in place -- no rise-in when a tab / section is tapped.
     local fade = New("Frame", {
         Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
         BackgroundTransparency = 1, Parent = pageHolder,
     })
-    local fadeScale = New("UIScale", { Scale = 1, Parent = fade })
-
-    -- New rise-in whenever a tab / subtab page is shown: the panels slide up from
-    -- a touch below and slightly small, then swell back to full size like a drop
-    -- of liquid glass settling, so tapping a tab reads as the content rising into
-    -- view instead of a hard cut.
-    local function animatePage()
-        fade.Position = UDim2.new(0.5, 0, 0.5, 24)
-        Tween(fade, 0.62, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-        fadeScale.Scale = 0.9
-        Tween(fadeScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-    end
-    Window.Animate = animatePage
 
     -- ==== Switchable tab rail ============================================
     -- Tapping the profile picture in a group header flips the rail between the
@@ -1716,7 +1703,7 @@ function Library:CreateWindow(cfg)
     -- button stays draggable afterwards. Computed inline so it adds no locals.
     --
     -- A compact glass squircle whose glyph is a crown while the menu is closed
-    -- and an X while it is open, under a soft accent rim that breathes.
+    -- and an X while it is open.
     local toggleBtn = New("TextButton", {
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
@@ -1775,31 +1762,6 @@ function Library:CreateWindow(cfg)
         while toggleBtn.Parent do setGlyph(menuOpen); task.wait(0.07) end
     end)
 
-    local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
-
-    -- Halo behind the button, used for the touch "glow pulse"
-    local tbGlow = New("Frame", {
-        Name = "Glow", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Accent,
-        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
-    }, { Corner(15) })
-
-    local function pulse()
-        tbGlow.Size = UDim2.fromScale(0.85, 0.85)
-        tbGlow.BackgroundTransparency = 0.5
-        Tween(tbGlow, 0.55, { Size = UDim2.fromScale(2.1, 2.1), BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-        if tbStroke then
-            tbStroke.Transparency = 0.05
-            tbStroke.Thickness = 2
-            Tween(tbStroke, 0.55, { Transparency = 0.45, Thickness = 1 }, Enum.EasingStyle.Quint)
-        end
-    end
-    toggleBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            pulse()
-        end
-    end)
-
     toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.02 }, Enum.EasingStyle.Quint) end)
     toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .18, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quint) end)
 
@@ -1850,7 +1812,6 @@ function Library:CreateWindow(cfg)
             Tween(lockShackle, .3, { Position = UDim2.new(0.5, 0, 0.5, 0) }, Enum.EasingStyle.Back) -- snaps shut
             lockBody.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
             Tween(lockBody, .4, { BackgroundColor3 = Theme.Accent })
-            pulse()
         else
             Tween(lockOverlay, .25, { GroupTransparency = 1 }, Enum.EasingStyle.Quad).Completed:Connect(function()
                 if not locked and not charging then lockOverlay.Visible = false end
@@ -2056,123 +2017,42 @@ function Library:CreateWindow(cfg)
             end
         end)
 
-        -- Section bar (the row of sub-tab buttons): an animated glass segmented
-        -- control. A sheet of liquid glass carries a sliding highlight that glides
-        -- to the active section, a soft accent halo that trails it and a light that
-        -- keeps sweeping, so switching sections reads as one continuous animation.
+        -- Section bar (the row of sub-tab buttons): a plain dark segmented bar
+        -- with a simple highlight behind the active section. No glass tint,
+        -- sheen, glow, sweeping light or motion -- it just sits there.
         local subBarStroke = Stroke(Theme.Accent, 0.72)
         local subBar = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
         }, { Corner(13), subBarStroke })
-        -- Glassy like the menu panels: a themed accent tint with a soft sheen
-        -- drifting across it, so the section bar reads as the same material.
-        themedGradient({ Rotation = 0, Parent = subBar }, panelTint)
-        glassSheen(subBar, 13, 118)
-        -- Inner top light so the bar reads as a raised sheet of glass.
-        New("Frame", {
-            Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-            BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 0, Parent = subBar,
-        }, { Corner(13), New("UIGradient", { Rotation = 90,
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1),
-            }) }) })
-        local subScale = New("UIScale", { Scale = 1, Parent = subBar })
-        -- Soft accent halo that trails the sliding highlight.
-        local subPillGlow = New("Frame", {
-            Size = UDim2.new(0, 0, 1, 0), Position = UDim2.new(0, 1, 0, 0),
-            BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = subBar,
-        }, { Corner(13) })
-        -- Sliding highlight that glides to the active section: a pane of liquid
-        -- glass (accent tint under a top light) with a hairline accent rim.
+        -- Plain highlight marking the active section.
         local subPill = New("Frame", {
             Size = UDim2.new(0, 0, 1, -6), Position = UDim2.new(0, 3, 0, 3),
             BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 0.05, ZIndex = 1, Parent = subBar,
-        }, { Corner(13), Stroke(Theme.Accent, 0.25) })
-        themedGradient({ Rotation = 90, Parent = subPill }, function()
-            return ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.16)),
-                ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.45)),
-            })
-        end)
-        New("Frame", {
-            Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-            BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 0, Parent = subPill,
-        }, { Corner(13), New("UIGradient", { Rotation = 90,
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1),
-            }) }) })
-        local subPillScale = New("UIScale", { Scale = 1, Parent = subPill })
-        -- Lays the section buttons out; the pill and shine sit outside it.
+        }, { Corner(13) })
+        -- Lays the section buttons out.
         local subRow = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = subBar,
         }, { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
-        -- Soft light that sweeps across the whole bar.
-        local subShine = New("Frame", {
-            Size = UDim2.fromOffset(72, 26), Position = UDim2.new(0, -72, 0, 0), ZIndex = 3,
-            BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = subBar,
-        }, { New("UIGradient", {
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.72), NumberSequenceKeypoint.new(1, 1),
-            }),
-        }) })
-        task.spawn(function()
-            while subBar.Parent do
-                if subBar.Visible then
-                    subShine.Position = UDim2.new(0, -72, 0, 0)
-                    Tween(subShine, 1.1, { Position = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
-                    task.wait(3.4)
-                else
-                    task.wait(0.4)
-                end
-            end
-        end)
-        -- Gentle breathing on the halo so the active section feels alive.
-        task.spawn(function()
-            while subBar.Parent do
-                Tween(subPillGlow, 1.4, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Sine)
-                task.wait(1.4)
-                Tween(subPillGlow, 1.4, { BackgroundTransparency = 0.78 }, Enum.EasingStyle.Sine)
-                task.wait(1.4)
-            end
-        end)
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring, Tab.Fill = btn, subBar, iconLbl, btnScale, name, ring, btnFill
 
-        -- Glide the highlight so it rests under the active section.
-        local function movePill(instant)
+        -- Snap the highlight under the active section (no glide).
+        local function movePill()
             local n = math.max(#Tab.Subtabs, 1)
             local idx = 1
             for i, s in ipairs(Tab.Subtabs) do
                 if s == Tab.Current then idx = i break end
             end
-            local size  = UDim2.new(1 / n, -6, 1, -6)
-            local pos   = UDim2.new((idx - 1) / n, 3, 0, 3)
-            local gsize = UDim2.new(1 / n, 4, 1, 2)
-            local gpos  = UDim2.new((idx - 1) / n, -2, 0, -1)
-            if instant then
-                subPill.Size, subPill.Position = size, pos
-                subPillGlow.Size, subPillGlow.Position = gsize, gpos
-            else
-                Tween(subPill, .38, { Size = size, Position = pos }, Enum.EasingStyle.Quint)
-                Tween(subPillGlow, .38, { Size = gsize, Position = gpos }, Enum.EasingStyle.Quint)
-                -- Quick pop as the glass pill settles under the new section.
-                subPillScale.Scale = 1.08
-                Tween(subPillScale, .34, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-            end
+            subPill.Size = UDim2.new(1 / n, -6, 1, -6)
+            subPill.Position = UDim2.new((idx - 1) / n, 3, 0, 3)
         end
 
         local function layoutSubs()
             local n = #Tab.Subtabs
-            local wasVisible = subBar.Visible
             subBar.Visible = n > 0 and Window.CurrentTab == Tab
             for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
-            -- Pop the bar in whenever it first appears for this tab.
-            if subBar.Visible and not wasVisible then
-                subScale.Scale = 0.92
-                Tween(subScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-                movePill(true)
-            end
+            if subBar.Visible then movePill() end
         end
 
         function Tab:Select()
@@ -2199,7 +2079,6 @@ function Library:CreateWindow(cfg)
             Tween(Window.TabTitleScale, .4, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
             layoutSubs()
             if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
-            animatePage()
             runSearch()
         end
         btn.MouseButton1Click:Connect(function() Tab:Select() end)
@@ -2237,7 +2116,6 @@ function Library:CreateWindow(cfg)
                 Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
                 sb.TextColor3 = Theme.Text
                 movePill()
-                animatePage()
                 runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)

@@ -2017,42 +2017,33 @@ function Library:CreateWindow(cfg)
             end
         end)
 
-        -- Section bar (the row of sub-tab buttons): a plain dark segmented bar
-        -- with a simple highlight behind the active section. No glass tint,
-        -- sheen, glow, sweeping light or motion -- it just sits there.
+        -- Section bar (the row of sub-tab buttons). The bar itself stays a plain
+        -- dark strip; each section button wears the same liquid-glass look as the
+        -- tab rail buttons -- a translucent accent tint under a bright top light
+        -- with a crisp hairline rim -- and the active one's accent fill swells in.
         local subBarStroke = Stroke(Theme.Accent, 0.72)
         local subBar = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.45,
             Visible = false, ClipsDescendants = true, Parent = subHolder,
         }, { Corner(13), subBarStroke })
-        -- Plain highlight marking the active section.
-        local subPill = New("Frame", {
-            Size = UDim2.new(0, 0, 1, -6), Position = UDim2.new(0, 3, 0, 3),
-            BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 0.05, ZIndex = 1, Parent = subBar,
-        }, { Corner(13) })
-        -- Lays the section buttons out.
+        -- Lays the section buttons out, in-set a little from the bar's edge so
+        -- their rounded corners read like the rail's buttons.
         local subRow = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = subBar,
-        }, { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
+        }, {
+            New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }),
+            New("UIPadding", {
+                PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 3),
+                PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3),
+            }),
+        })
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring, Tab.Fill = btn, subBar, iconLbl, btnScale, name, ring, btnFill
-
-        -- Snap the highlight under the active section (no glide).
-        local function movePill()
-            local n = math.max(#Tab.Subtabs, 1)
-            local idx = 1
-            for i, s in ipairs(Tab.Subtabs) do
-                if s == Tab.Current then idx = i break end
-            end
-            subPill.Size = UDim2.new(1 / n, -6, 1, -6)
-            subPill.Position = UDim2.new((idx - 1) / n, 3, 0, 3)
-        end
 
         local function layoutSubs()
             local n = #Tab.Subtabs
             subBar.Visible = n > 0 and Window.CurrentTab == Tab
             for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
-            if subBar.Visible then movePill() end
         end
 
         function Tab:Select()
@@ -2085,11 +2076,42 @@ function Library:CreateWindow(cfg)
 
         function Tab:AddSubtab(sname)
             local Sub = {}
+            -- Same liquid-glass language as the tab rail buttons: a translucent
+            -- accent sheet under a bright top light with a crisp hairline rim.
+            -- The label is a separate child so the active fill never hides it.
             local sb = New("TextButton", {
-                BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
-                Text = string.upper(sname), Font = Theme.FontBold, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                LayoutOrder = #Tab.Subtabs + 1, Parent = subRow,
-            }, { Corner(13) })
+                BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.86, AutoButtonColor = false,
+                Text = "", LayoutOrder = #Tab.Subtabs + 1, Parent = subRow,
+            }, { Corner(16) })
+            -- Accent glass fill that swells in once this section is selected.
+            local sbFill = New("Frame", {
+                Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
+                BorderSizePixel = 0, ZIndex = 0, Parent = sb,
+            }, { Corner(16) })
+            themedGradient({ Rotation = 90, Parent = sbFill }, function()
+                return ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.22)),
+                    ColorSequenceKeypoint.new(1, Theme.Accent:Lerp(Color3.new(0, 0, 0), 0.55)),
+                })
+            end)
+            -- Top light: a soft white sheen across the upper half.
+            New("Frame", {
+                Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+                BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 0, Parent = sb,
+            }, { Corner(16), New("UIGradient", { Rotation = 90,
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1),
+                }) }) })
+            -- Hairline rim that hugs the button.
+            New("UIStroke", {
+                Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = sb,
+            })
+            local sbTxt = New("TextLabel", {
+                Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = string.upper(sname),
+                Font = Theme.FontBold, TextSize = 16, TextColor3 = Theme.TextDisabled,
+                TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2, Parent = sb,
+            })
 
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
             local function column(x)
@@ -2100,7 +2122,7 @@ function Library:CreateWindow(cfg)
                 }, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
             end
             Sub.Left, Sub.Right = column(0), column(COL_W + 8)
-            Sub.Button, Sub.Page = sb, page
+            Sub.Button, Sub.Page, Sub.Fill, Sub.Label = sb, page, sbFill, sbTxt
             -- Vertical space consumed by full-width headers, so the two columns
             -- below them can be pushed down / shortened accordingly.
             local fullH = 0
@@ -2108,14 +2130,15 @@ function Library:CreateWindow(cfg)
             function Sub:Select()
                 for _, s in ipairs(Tab.Subtabs) do
                     s.Page.Visible = false
-                    Tween(s.Button, .35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-                    s.Button.TextColor3 = Theme.TextDisabled
+                    Tween(s.Button, .35, { BackgroundTransparency = 0.86 }, Enum.EasingStyle.Quint)
+                    if s.Fill then Tween(s.Fill, .3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint) end
+                    if s.Label then s.Label.TextColor3 = Theme.TextDisabled end
                 end
                 Tab.Current = Sub
                 page.Visible = true
-                Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
-                sb.TextColor3 = Theme.Text
-                movePill()
+                sb.BackgroundTransparency = 0.55
+                Tween(sbFill, .3, { BackgroundTransparency = 0.18 }, Enum.EasingStyle.Quint)
+                sbTxt.TextColor3 = Theme.Text
                 runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
@@ -2838,7 +2861,7 @@ function Library:CreateWindow(cfg)
 
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
-                    local r = row(28, o.Name)
+                    local r = row(24, o.Name)
                     -- Same liquid-glass language as the tab rail buttons: a
                     -- translucent accent sheet under a bright top light with a
                     -- crisp hairline rim.

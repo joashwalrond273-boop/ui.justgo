@@ -3008,10 +3008,34 @@ function Library:CreateWindow(cfg)
                 -- user types is handed back through o.OnSend.
                 function G:AddChat(o)
                     o = o or {}
-                    local r = row(o.Height or 320, o.Name or "Chat")
+                    local H = o.Height or 320
+                    local r = row(H, o.Name or "Chat")
+
+                    local emojis = o.Emojis or {}
+                    local hasEmoji = #emojis > 0
+                    local toolH, inputH = 18, 28
+                    local emojiH = hasEmoji and 26 or 0
+                    local emojiGap = hasEmoji and 4 or 0
+                    local bottomH = inputH + (hasEmoji and (emojiH + emojiGap) or 0)
+                    local logY = toolH + 4
+
+                    -- Toolbar: the board's name plus a quiet "Clear" action.
+                    Label({ Text = string.upper(o.Name or "Chat"), Font = Theme.FontBold, TextSize = 12,
+                        TextColor3 = Theme.TextDisabled, TextTransparency = 0.1,
+                        Size = UDim2.new(1, -70, 0, toolH), Position = UDim2.fromOffset(2, 0),
+                        TextXAlignment = Enum.TextXAlignment.Left, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = r })
+                    local clearBtn = New("TextButton", {
+                        Size = UDim2.fromOffset(64, toolH), Position = UDim2.new(1, -64, 0, 0),
+                        AutoButtonColor = false, Text = "Clear", Font = Theme.Font, TextSize = 12,
+                        TextColor3 = Theme.TextDisabled, BackgroundTransparency = 1, Parent = r,
+                    })
+                    clearBtn.MouseEnter:Connect(function() clearBtn.TextColor3 = Theme.Text end)
+                    clearBtn.MouseLeave:Connect(function() clearBtn.TextColor3 = Theme.TextDisabled end)
+
                     -- Transcript board: the same dark liquid-glass sheet as the rail.
                     local log = New("ScrollingFrame", {
-                        Size = UDim2.new(1, 0, 1, -34), BackgroundColor3 = Theme.WindowBg,
+                        Size = UDim2.new(1, 0, 1, -(logY + bottomH + 6)), Position = UDim2.fromOffset(0, logY),
+                        BackgroundColor3 = Theme.WindowBg,
                         BackgroundTransparency = 0.40, BorderSizePixel = 0,
                         ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -3024,12 +3048,37 @@ function Library:CreateWindow(cfg)
                         New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
                         New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }),
                     })
+
+                    -- Emoji strip: tap a glyph to drop it into the input.
+                    local tb
+                    if hasEmoji then
+                        local bar = New("Frame", {
+                            Size = UDim2.new(1, 0, 0, emojiH),
+                            Position = UDim2.new(0, 0, 1, -(inputH + emojiGap + emojiH)),
+                            BackgroundTransparency = 1, Parent = r,
+                        }, {
+                            New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
+                                SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4),
+                                VerticalAlignment = Enum.VerticalAlignment.Center }),
+                        })
+                        for i, e in ipairs(emojis) do
+                            local eb = New("TextButton", {
+                                Size = UDim2.fromOffset(emojiH, emojiH), LayoutOrder = i, AutoButtonColor = false,
+                                Text = e, Font = Theme.Font, TextSize = 15, TextColor3 = Theme.Text, Parent = bar,
+                            }, { Corner(8) })
+                            glassControl(eb, 8)
+                            eb.MouseButton1Click:Connect(function()
+                                if tb then tb.Text = tb.Text .. e; tb:CaptureFocus() end
+                            end)
+                        end
+                    end
+
                     -- Input row wears the tab-button accent glass.
                     local field = New("Frame", {
                         Size = UDim2.new(1, -76, 0, 28), Position = UDim2.new(0, 0, 1, -28), Parent = r,
                     }, { Corner(10) })
                     glassControl(field, 10)
-                    local tb = New("TextBox", {
+                    tb = New("TextBox", {
                         Size = UDim2.new(1, -16, 1, 0), Position = UDim2.fromOffset(8, 0),
                         BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
                         PlaceholderText = o.Placeholder or "Type a message...",
@@ -3055,6 +3104,10 @@ function Library:CreateWindow(cfg)
                     local function push(name, msg, isSelf)
                         count += 1
                         local col = isSelf and hex(Theme.Accent) or hex(Theme.Border)
+                        local stamp = ""
+                        if o.Timestamp then
+                            stamp = '<font color="' .. hex(Theme.TextDisabled) .. '">' .. os.date("%H:%M") .. '</font>  '
+                        end
                         local line = New("TextLabel", {
                             Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
                             BackgroundTransparency = 1, Font = Theme.Font, TextSize = Theme.TextSize,
@@ -3062,8 +3115,8 @@ function Library:CreateWindow(cfg)
                             TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
                             LayoutOrder = count, Parent = transcript,
                         })
-                        line.Text = string.format('<font color="%s"><b>%s</b></font>  %s',
-                            col, esc(name or "?"), esc(msg or ""))
+                        line.Text = string.format('%s<font color="%s"><b>%s</b></font>  %s',
+                            stamp, col, esc(name or "?"), esc(msg or ""))
                         table.insert(lines, line)
                         if #lines > 200 then local old = table.remove(lines, 1); if old then old:Destroy() end end
                         task.defer(function() log.CanvasPosition = Vector2.new(0, log.AbsoluteCanvasSize.Y) end)
@@ -3085,6 +3138,8 @@ function Library:CreateWindow(cfg)
                         for _, l in ipairs(lines) do if l then l:Destroy() end end
                         lines, count = {}, 0
                     end
+                    function obj:Focus() tb:CaptureFocus() end
+                    clearBtn.MouseButton1Click:Connect(function() obj:Clear() end)
                     return obj
                 end
 
@@ -3668,6 +3723,18 @@ function Library:CreateWindow(cfg)
                     LayoutOrder = #col:GetChildren(), Parent = col,
                 })
                 return buildGroup(holder, gname, gicon, COL_W)
+            end
+
+            -- Name-less (or titled) panel that spans BOTH columns. Its height fits
+            -- its content automatically, so it is used for wide boards such as the
+            -- full-width "Global Chat". The columns below simply keep their place.
+            function Sub:AddWide(gname, gicon)
+                local holder = New("Frame", {
+                    Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, fullH),
+                    AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+                    ZIndex = 3, Parent = page,
+                })
+                return buildGroup(holder, gname, gicon, CONTENT_W)
             end
 
             -- Name-less panel that spans BOTH columns. Built as a rich identity
@@ -6951,5 +7018,365 @@ local function buildESP(Window, Tab, IconSet)
 end
 
 Library.BuildESP = buildESP
+
+
+-- ==== Built-in global chat ==============================================
+-- A full-width "Global Chat" board (in its own "Chat" section) plus an
+-- optional on-screen button + window. Everyone running this script talks over
+-- a public ntfy.sh topic, so messages cross servers. The host just calls
+-- Library.BuildChat(Window, Tab, IconSet) and hands in the tab to grow on.
+local CHAT_EMOJIS = {
+    "😀", "😂", "😎", "😭", "😡", "🥶", "🔥", "💀",
+    "👍", "👎", "❤️", "🎉", "✨", "⚔️", "🐐", "💯",
+}
+
+local function buildChat(Window, Tab, IconSet)
+    if not (Window and Tab) then return end
+    IconSet = IconSet or Icons
+
+    -- Shared message bus so the in-menu board and the on-screen window always
+    -- show the exact same stream. Both ends subscribe here; both publish
+    -- through ChatBus.send(...).
+    local ChatBus = { subs = {} }
+    function ChatBus.subscribe(fn) ChatBus.subs[#ChatBus.subs + 1] = fn; return fn end
+    function ChatBus.push(name, text, isSelf)
+        for _, fn in ipairs(ChatBus.subs) do pcall(fn, name, text, isSelf) end
+    end
+    Library.Chat = ChatBus
+
+    -- ---------- transport (ntfy.sh, script-to-script across servers) ----------
+    local NTFY  = "https://ntfy.sh"
+    local TOPIC = "nl-justgo-chat-4f9a2c7e"   -- <<< change to your own private topic
+    local WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
+
+    -- Remember ids we have already shown so a message (including our own instant
+    -- echo) never renders twice.
+    local seen, seenCount = {}, 0
+    local function remember(id)
+        if seen[id] then return false end
+        seen[id] = true
+        seenCount += 1
+        if seenCount > 400 then seen, seenCount = {}, 0 end
+        return true
+    end
+
+    local hasPost = (syn and syn.request) or (http and http.request) or http_request or request or game.HttpPost
+    if not hasPost then warn("[Neverlose] chat: no HTTP POST available in this executor - you can read but not send.") end
+
+    -- Publish a line and instantly echo it locally so it shows without a round
+    -- trip; the server-assigned id is remembered so the poll skips it.
+    function ChatBus.send(text)
+        if not text or text == "" then return end
+        local req = (syn and syn.request) or (http and http.request) or http_request or request
+        local res
+        if req then
+            local ok, r = pcall(req, {
+                Url = NTFY .. "/" .. TOPIC, Method = "POST", Body = text,
+                Headers = { Title = WHO, ["X-Tags"] = "speech_balloon" },
+            })
+            if ok then res = r end
+        end
+        if not res and game.HttpPost then
+            local ok, r = pcall(game.HttpPost, game, NTFY .. "/" .. TOPIC, WHO .. "\t" .. text)
+            if ok then res = r end
+        end
+        local body = type(res) == "table" and res.Body or (type(res) == "string" and res)
+        if body then
+            local ok, msg = pcall(HttpService.JSONDecode, HttpService, body)
+            if ok and type(msg) == "table" and msg.id then remember(msg.id) end
+        end
+        ChatBus.push(WHO, text, true)
+    end
+
+    -- Poll for new messages every few seconds. `since` advances with each batch
+    -- so we only ever ask for what is new.
+    local since = os.time() - 120
+    task.spawn(function()
+        while true do
+            local ok, body = pcall(game.HttpGet, game, NTFY .. "/" .. TOPIC .. "/json?poll=1&since=" .. since)
+            if ok and body and body ~= "" then
+                for line in string.gmatch(body, "[^\r\n]+") do
+                    local ok2, msg = pcall(HttpService.JSONDecode, HttpService, line)
+                    if ok2 and type(msg) == "table" and msg.event == "message" and msg.id and remember(msg.id) then
+                        if msg.time and msg.time > since then since = msg.time end
+                        local name, txt = msg.title, msg.message
+                        if not name and type(txt) == "string" then
+                            local a, b = txt:match("^([^\t]*)\t(.*)$")
+                            if a then name, txt = a, b end
+                        end
+                        if txt ~= nil then ChatBus.push(name or "anon", txt, name == WHO) end
+                    end
+                end
+            end
+            task.wait(4)
+        end
+    end)
+
+    -- ---------- in-menu "Chat" section (right of "Misc") ----------
+    -- AddWide spans BOTH lanes (left + right).
+    local ChatSub = Tab:AddSubtab("Chat")
+    local chatSec = ChatSub:AddWide("Global Chat", IconSet.feather)
+    local menuChat = chatSec:AddChat({
+        Height = 280, Name = "Global Chat", Placeholder = "Message everyone...",
+        Emojis = CHAT_EMOJIS, Timestamp = true,
+        OnSend = function(text) ChatBus.send(text) end,
+    })
+    chatSec:AddSeparator()
+    chatSec:AddCheckbox({ Name = "On-Screen Chat Button", Flag = "chat_hud" })
+
+    -- Pipe the shared bus into the in-menu board.
+    ChatBus.subscribe(function(name, text, isSelf) menuChat:Push(name, text, isSelf) end)
+
+    -- ---------- on-screen button + window ----------
+    local function corner(o, r, round)
+        return New("UICorner", { CornerRadius = round and UDim.new(1, 0) or UDim.new(0, r), Parent = o })
+    end
+
+    local screenGui = New("ScreenGui", {
+        Name = "NeverloseChat", IgnoreGuiInset = true, ResetOnSpawn = false,
+        DisplayOrder = 9998, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = true,
+        Parent = GetParentGui(),
+    })
+
+    -- floating launcher button
+    local launch = New("TextButton", {
+        Name = "launcher", AutoButtonColor = false, Text = "💬",
+        Font = Theme.FontBold, TextSize = 24, TextColor3 = Theme.Text,
+        AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -20),
+        Size = UDim2.fromOffset(52, 52), BackgroundColor3 = Theme.Accent,
+        BackgroundTransparency = 0.12, Visible = false, Parent = screenGui,
+    })
+    corner(launch, 0, true)
+    local launchStroke = New("UIStroke", {
+        Color = Theme.Accent, Thickness = 1.5, Transparency = 0.35,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = launch,
+    })
+    local badge = New("TextLabel", {
+        Name = "badge", BackgroundColor3 = Color3.fromRGB(220, 60, 90), BorderSizePixel = 0,
+        Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 4, 0, -4),
+        Font = Theme.FontBold, TextSize = 11, TextColor3 = Color3.new(1, 1, 1), Text = "0",
+        Visible = false, Parent = launch,
+    })
+    corner(badge, 0, true)
+
+    -- chat window
+    local panel = New("CanvasGroup", {
+        Name = "chatpanel", Active = true, AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(330, 400),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.05,
+        GroupTransparency = 1, Visible = false, Parent = screenGui,
+    })
+    corner(panel, 12)
+    local scale = New("UIScale", { Scale = 0.85, Parent = panel })
+    local panelStroke = New("UIStroke", {
+        Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = panel,
+    })
+    local topBar = New("Frame", {
+        Size = UDim2.new(1, -20, 0, 3), Position = UDim2.fromOffset(10, 6),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = panel,
+    })
+    corner(topBar, 2)
+    local title = New("TextLabel", {
+        BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 12),
+        Size = UDim2.new(1, -70, 0, 16), Font = Theme.FontBold, TextSize = 13, TextColor3 = Theme.Accent,
+        TextXAlignment = Enum.TextXAlignment.Left, Text = "GLOBAL CHAT", Parent = panel,
+    })
+    local closeBtn = New("TextButton", {
+        AutoButtonColor = false, Text = "✕", Font = Theme.Font, TextSize = 13, TextColor3 = Theme.Text,
+        BackgroundColor3 = Theme.Button, Position = UDim2.new(1, -30, 0, 9),
+        Size = UDim2.fromOffset(20, 20), Parent = panel,
+    })
+    corner(closeBtn, 6)
+
+    -- transcript board
+    local log = New("ScrollingFrame", {
+        Position = UDim2.fromOffset(10, 36), Size = UDim2.new(1, -20, 1, -(36 + 76 + 10)),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.4, BorderSizePixel = 0,
+        ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.Accent,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = panel,
+    })
+    corner(log, 10)
+    local transcript = New("Frame", {
+        Size = UDim2.new(1, -14, 0, 0), Position = UDim2.fromOffset(7, 0),
+        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = log,
+    })
+    New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = transcript })
+    New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = transcript })
+
+    -- emoji strip (above the input)
+    local emojiBar = New("Frame", {
+        Position = UDim2.new(0, 10, 1, -70), Size = UDim2.new(1, -20, 0, 24),
+        BackgroundTransparency = 1, Parent = panel,
+    })
+    New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4), VerticalAlignment = Enum.VerticalAlignment.Center, Parent = emojiBar })
+
+    -- input row
+    local inputField = New("Frame", {
+        Position = UDim2.new(0, 10, 1, -40), Size = UDim2.new(1, -74, 0, 30),
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.3, Parent = panel,
+    })
+    corner(inputField, 8)
+    local textBox = New("TextBox", {
+        Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 1, 0),
+        BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false, PlaceholderText = "Message everyone...",
+        Font = Theme.Font, TextSize = 13, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = inputField,
+    })
+    local sendBtn = New("TextButton", {
+        Position = UDim2.new(1, -60, 1, -40), Size = UDim2.fromOffset(50, 30),
+        AutoButtonColor = false, Text = "Send", Font = Theme.FontBold, TextSize = 13,
+        TextColor3 = Theme.Text, BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.2, Parent = panel,
+    })
+    corner(sendBtn, 8)
+
+    for i = 1, math.min(#CHAT_EMOJIS, 10) do
+        local e = CHAT_EMOJIS[i]
+        local eb = New("TextButton", {
+            Size = UDim2.fromOffset(24, 24), LayoutOrder = i, AutoButtonColor = false,
+            Text = e, Font = Theme.Font, TextSize = 14, TextColor3 = Theme.Text,
+            BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.4, Parent = emojiBar,
+        })
+        corner(eb, 6)
+        eb.MouseButton1Click:Connect(function()
+            textBox.Text = textBox.Text .. e
+            textBox:CaptureFocus()
+        end)
+    end
+
+    local function hex(c)
+        return string.format("#%02x%02x%02x",
+            math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+    end
+    local function esc(s)
+        return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+    end
+
+    local lines, count, unread = {}, 0, 0
+    local open = false
+    local function push(name, msg, isSelf)
+        count += 1
+        local col = isSelf and hex(Theme.Accent) or hex(Theme.Border)
+        local line = New("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1, Font = Theme.Font, TextSize = 12, TextColor3 = Theme.Text,
+            TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = count, Parent = transcript,
+        })
+        line.Text = string.format('<font color="%s"><b>%s</b></font>  %s', col, esc(name or "?"), esc(msg or ""))
+        table.insert(lines, line)
+        if #lines > 200 then local old = table.remove(lines, 1); if old then old:Destroy() end end
+        task.defer(function() log.CanvasPosition = Vector2.new(0, log.AbsoluteCanvasSize.Y) end)
+        if not open and not isSelf then
+            unread += 1
+            badge.Text = unread > 99 and "99+" or tostring(unread)
+            badge.Visible = true
+        end
+    end
+
+    local function applyTheme()
+        local A = Theme.Accent
+        panel.BackgroundColor3 = Theme.WindowBg
+        panelStroke.Color = A
+        title.TextColor3 = A
+        topBar.BackgroundColor3 = A
+        launch.BackgroundColor3 = A
+        launchStroke.Color = A
+        closeBtn.BackgroundColor3 = Theme.Button
+        closeBtn.TextColor3 = Theme.Text
+        log.BackgroundColor3 = Theme.WindowBg
+        log.ScrollBarImageColor3 = A
+        inputField.BackgroundColor3 = Theme.Button
+        textBox.TextColor3 = Theme.Text
+        textBox.PlaceholderColor3 = Theme.TextDisabled
+        sendBtn.BackgroundColor3 = A
+        sendBtn.TextColor3 = Theme.Text
+        for _, eb in ipairs(emojiBar:GetChildren()) do
+            if eb:IsA("TextButton") then eb.BackgroundColor3 = Theme.Button end
+        end
+    end
+
+    local setOpen
+    setOpen = function(v)
+        v = v and true or false
+        open = v
+        if v then
+            unread = 0; badge.Visible = false
+            panel.Visible = true
+            applyTheme()
+            Tween(panel, 0.28, { GroupTransparency = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            Tween(scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        else
+            Tween(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(scale, 0.18, { Scale = 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.delay(0.2, function() if not open then panel.Visible = false end end)
+        end
+    end
+
+    launch.MouseButton1Click:Connect(function() setOpen(not open) end)
+    closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
+
+    local function send()
+        local text = textBox.Text
+        if not text or text == "" then return end
+        textBox.Text = ""
+        ChatBus.send(text)
+    end
+    textBox.FocusLost:Connect(function(enter) if enter then send() end end)
+    sendBtn.MouseButton1Click:Connect(send)
+
+    -- drag the window by its header strip (title row), skipping the close button
+    local dragging, dragStart, frameStart = false, nil, nil
+    local function over(gobj, pos)
+        local p, s = gobj.AbsolutePosition, gobj.AbsoluteSize
+        return pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y
+    end
+    panel.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local pos = input.Position
+            if pos.Y - panel.AbsolutePosition.Y > 30 then return end
+            if over(closeBtn, pos) then return end
+            dragging = true; dragStart = pos; frameStart = panel.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - dragStart
+            panel.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + d.X, frameStart.Y.Scale, frameStart.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    -- mirror the shared stream into the on-screen transcript
+    ChatBus.subscribe(function(name, text, isSelf) push(name, text, isSelf) end)
+
+    local lastHud, lastAccent, acc = nil, Theme.Accent, 0
+    RunService.Heartbeat:Connect(function(dt)
+        acc += dt
+        if acc < 0.1 then return end
+        acc = 0
+        local hud = Library.Flags["chat_hud"] and true or false
+        if hud ~= lastHud then
+            lastHud = hud
+            launch.Visible = hud
+            if not hud and open then setOpen(false) end
+        end
+        if Theme.Accent ~= lastAccent then
+            lastAccent = Theme.Accent
+            applyTheme()
+        end
+    end)
+
+    applyTheme()
+    pcall(function() Window:Notify("On-screen chat ready - enable the button in Chat > On-Screen Chat.", "Global Chat") end)
+end
+
+Library.BuildChat = buildChat
 
 return Library

@@ -838,12 +838,175 @@ local function buildAnimMenu(Sub)
     end
 end
 
+-- ==== Built-in GLOBAL CHAT ============================================
+-- Cross-user chat that rides on a shared relay, so any two people running this
+-- script can talk to each other even from different Roblox servers. The relay
+-- is the only thing you have to supply - a Firebase Realtime Database works
+-- as-is: create one, allow read/write in its rules, and paste its URL (no
+-- trailing slash) below. Everything is then written under <Relay>/<Room>.
+local GlobalChat = {
+    Relay   = "",           -- e.g. "https://my-app-default-rtdb.firebaseio.com/uriel"
+    Room    = "global",     -- everyone on the same room name talks together
+    Name    = nil,          -- filled with your display name on first use
+    Window  = nil, Section = nil,
+}
+Library.GlobalChat = GlobalChat
+
+-- Everything below is block-scoped on purpose: the main chunk already carries a
+-- lot of locals, so only the menu builder is hoisted out.
+local buildGlobalChatMenu
+do
+    local function gcTrim(s)
+        return (tostring(s or ""):match("^%s*(.-)%s*$"))
+    end
+
+    -- Executor POST entry point (Roblox ships no client-side HttpPost). Probe the
+    -- common exploit function names for whichever the user's executor exposes.
+    local function gcPost(url, body)
+        local fns = {}
+        if typeof(request) == "function" then fns[#fns + 1] = request end
+        if typeof(http_request) == "function" then fns[#fns + 1] = http_request end
+        if typeof(syn) == "table" and typeof(syn.request) == "function" then fns[#fns + 1] = syn.request end
+        for _, fn in ipairs(fns) do
+            local ok, res = pcall(fn, {
+                Url = url, Method = "POST", Body = body,
+                Headers = { ["Content-Type"] = "application/json" },
+            })
+            if ok and type(res) == "table" then
+                return tonumber(res.StatusCode or res.Status or res.status), (res.Body or res.body)
+            end
+        end
+        return nil, nil
+    end
+
+    local function gcGet(url)
+        local ok, res = pcall(function() return game:HttpGet(url, true) end)
+        if ok and type(res) == "string" then return res end
+        return nil
+    end
+
+    buildGlobalChatMenu = function(Sub)
+        if not Sub or not Sub.AddGroup then return end
+        GlobalChat.Section = Sub
+        local function toast(text) if GlobalChat.Window then GlobalChat.Window:Notify(text, "Global Chat") end end
+
+        local selfName = LocalPlayer.DisplayName or LocalPlayer.Name
+
+        -- Widget handles, assigned below and read lazily by the network funcs.
+        local chat, statusLbl, urlBox, nameBox, roomBox
+
+        -- Live connection state.
+        local state = {
+            relay = GlobalChat.Relay, room = GlobalChat.Room, name = GlobalChat.Name or selfName,
+            interval = 2, want = true, live = false,
+        }
+        local seen = {}
+
+        local function setStatus(text) if statusLbl then statusLbl.Text = "Status: " .. text end end
+        local function roomUrl() return state.relay .. "/" .. state.room .. ".json" end
+
+        -- Pull the relay once and append any message we have not shown yet.
+        local function poll()
+            if state.relay == "" then setStatus("Set a Relay URL"); return end
+            local body = gcGet(roomUrl())
+            if not body then setStatus("Relay unreachable"); state.live = false; return end
+            if body == "" or body == "null" then
+                state.live = true; setStatus("Connected - no messages yet"); return
+            end
+            local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+            if not ok or type(data) ~= "table" then setStatus("Relay returned junk"); return end
+            if data.error then setStatus("Relay error"); return end
+            local keys = {}
+            for k in pairs(data) do keys[#keys + 1] = k end
+            table.sort(keys)
+            local first = math.max(1, #keys - 80)
+            for i = first, #keys do
+                local k = keys[i]
+                if not seen[k] then
+                    seen[k] = true
+                    local m = data[k]
+                    if type(m) == "table" and m.t ~= nil then
+                        chat:Push(tostring(m.n or "?"), tostring(m.t), tonumber(m.uid) == LocalPlayer.UserId)
+                    end
+                end
+            end
+            state.live = true
+            setStatus("Connected - " .. #keys .. " message" .. (#keys == 1 and "" or "s"))
+        end
+
+        local function send(text)
+            if state.relay == "" then toast("Set a Relay URL first"); setStatus("Set a Relay URL"); return end
+            -- Echo locally right away so the sender sees their line instantly.
+            chat:Push(state.name, text, true)
+            local payload = HttpService:JSONEncode({
+                n = state.name, t = text, ts = os.time(), uid = LocalPlayer.UserId,
+            })
+            task.spawn(function()
+                local code, body = gcPost(roomUrl(), payload)
+                if body then
+                    local ok, resp = pcall(function() return HttpService:JSONDecode(body) end)
+                    if ok and type(resp) == "table" and resp.name then seen[resp.name] = true end
+                end
+                if code and code >= 400 then setStatus("Send failed (" .. code .. ")") end
+            end)
+        end
+
+        local function connect()
+            state.relay = gcTrim(urlBox and urlBox:Get())
+            state.room  = gcTrim(roomBox and roomBox:Get()); if state.room == "" then state.room = "global" end
+            state.name  = gcTrim(nameBox and nameBox:Get()); if state.name == "" then state.name = selfName end
+            GlobalChat.Relay, GlobalChat.Room, GlobalChat.Name = state.relay, state.room, state.name
+            seen = {}
+            chat:Clear()
+            if state.relay == "" then setStatus("Set a Relay URL"); return end
+            state.want = true
+            setStatus("Connecting...")
+            chat:Push("SYSTEM", "Joining room '" .. state.room .. "' as " .. state.name, false)
+            task.spawn(poll)
+        end
+
+        -- Left column: the transcript board + input row.
+        local left = Sub:AddGroup(nil, nil, "Left", 0)
+        chat = left:AddChat({
+            Name = "GLOBAL CHAT", Height = 336, Timestamp = true,
+            Placeholder = "Message everyone using the script...",
+            OnSend = function(text) send(text) end,
+        })
+
+        -- Right column: relay + identity + controls.
+        local right = Sub:AddGroup("CONNECTION", nil, "Right", 0)
+        statusLbl = right:AddLabel("Status: Offline")
+        urlBox  = right:AddInput({ Name = "Relay URL", Placeholder = "https://.../uriel",
+            Default = GlobalChat.Relay, Flag = "gchat_relay" })
+        nameBox = right:AddInput({ Name = "Your Name", Placeholder = selfName,
+            Default = GlobalChat.Name or selfName, Flag = "gchat_name" })
+        roomBox = right:AddInput({ Name = "Room", Placeholder = "global",
+            Default = GlobalChat.Room, Flag = "gchat_room" })
+        right:AddButton({ Name = "Connect", Callback = function() connect() end })
+        right:AddCheckbox({ Name = "Enabled", Default = true, Flag = "gchat_enabled", Notify = false,
+            Callback = function(v) state.want = v; if v then task.spawn(poll) end end })
+        right:AddSeparator()
+        right:AddButton({ Name = "Clear Chat", Callback = function() chat:Clear() end })
+
+        -- Background refresh: brisk while the section is on screen, lazy once it
+        -- is off screen, and completely idle while the client is disabled.
+        task.spawn(function()
+            while Sub.Page and Sub.Page.Parent do
+                if state.want and state.relay ~= "" then pcall(poll) end
+                task.wait((state.want and isShown(Sub.Page)) and state.interval or 4)
+            end
+        end)
+    end
+end
+
 function Library:CreateWindow(cfg)
     cfg = cfg or {}
     local Window = { Tabs = {}, CurrentTab = nil }
-    -- Let the built-in music player and animation studio raise toasts here.
+    -- Let the built-in music player, animation studio and global chat raise
+    -- toasts here.
     BGM.Window = Window
     Anim.Window = Window
+    GlobalChat.Window = Window
 
     local gui = New("ScreenGui", {
         Name = "NeverloseUI",
@@ -4683,6 +4846,10 @@ function Library:CreateWindow(cfg)
                 local miscSub = Tab:AddSubtab("Misc")
                 buildBgmMenu(miscSub)
                 buildAnimMenu(miscSub)
+                -- Cross-user chat sits right beside "Misc" so the two built-in
+                -- community features live together.
+                local chatSub = Tab:AddSubtab("Global Chat")
+                buildGlobalChatMenu(chatSub)
             end
             return Sub
         end

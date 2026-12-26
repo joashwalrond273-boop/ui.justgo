@@ -6014,6 +6014,7 @@ local function buildESP(Window, Tab, IconSet)
         ["lukedamand4"]     = "Lukedamand4",
         ["goturskull"]      = "GotUrSkull",
         ["liedyou"]         = "LiedYou",
+        ["unvaulter2"]      = "Unvaulter2",
     }
     local function isAdmin(plr)
         if not plr then return false end

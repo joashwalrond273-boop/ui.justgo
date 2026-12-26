@@ -3013,7 +3013,7 @@ function Library:CreateWindow(cfg)
 
                     local emojis = o.Emojis or {}
                     local hasEmoji = #emojis > 0
-                    local toolH, inputH = 18, 28
+                    local toolH, inputH = 18, 36
                     local emojiH = hasEmoji and 26 or 0
                     local emojiGap = hasEmoji and 4 or 0
                     local bottomH = inputH + (hasEmoji and (emojiH + emojiGap) or 0)
@@ -3073,25 +3073,29 @@ function Library:CreateWindow(cfg)
                         end
                     end
 
-                    -- Input row wears the tab-button accent glass.
-                    local field = New("Frame", {
-                        Size = UDim2.new(1, -76, 0, 28), Position = UDim2.new(0, 0, 1, -28), Parent = r,
-                    }, { Corner(10) })
-                    glassControl(field, 10)
-                    tb = New("TextBox", {
-                        Size = UDim2.new(1, -16, 1, 0), Position = UDim2.fromOffset(8, 0),
-                        BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
-                        PlaceholderText = o.Placeholder or "Type a message...",
-                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
-                        PlaceholderColor3 = Theme.TextDisabled,
-                        TextXAlignment = Enum.TextXAlignment.Left, Parent = field,
-                    })
+                    -- Input row: one accent-glass bar that owns both the text box
+                    -- and the Send button, so the two can never drift apart or
+                    -- overlap. It is tall enough for the menu's type to breathe.
+                    local sendW = 70
+                    local bar = New("Frame", {
+                        Size = UDim2.new(1, 0, 0, inputH), Position = UDim2.new(0, 0, 1, -inputH), Parent = r,
+                    }, { Corner(12) })
+                    glassControl(bar, 12)
                     local sendBtn = New("TextButton", {
-                        Size = UDim2.fromOffset(68, 28), Position = UDim2.new(1, -68, 1, -28),
+                        Size = UDim2.new(0, sendW, 1, -8), Position = UDim2.new(1, -4, 0, 4),
                         AutoButtonColor = false, Text = "Send", Font = Theme.FontBold,
-                        TextSize = Theme.TextSize, TextColor3 = Theme.Text, Parent = r,
+                        TextSize = Theme.TextSize - 2, TextColor3 = Theme.Text, Parent = bar,
                     }, { Corner(10) })
                     glassControl(sendBtn, 10)
+                    tb = New("TextBox", {
+                        Size = UDim2.new(1, -(sendW + 22), 1, 0), Position = UDim2.fromOffset(12, 0),
+                        BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
+                        PlaceholderText = o.Placeholder or "Type a message...",
+                        Font = Theme.Font, TextSize = Theme.TextSize - 2, TextColor3 = Theme.Text,
+                        PlaceholderColor3 = Theme.TextDisabled,
+                        TextTruncate = Enum.TextTruncate.AtEnd,
+                        TextXAlignment = Enum.TextXAlignment.Left, Parent = bar,
+                    })
 
                     local function hex(c)
                         return string.format("#%02x%02x%02x",
@@ -3122,8 +3126,10 @@ function Library:CreateWindow(cfg)
                         task.defer(function() log.CanvasPosition = Vector2.new(0, log.AbsoluteCanvasSize.Y) end)
                     end
                     local function send()
-                        local text = tb.Text
-                        if not text or text == "" then return end
+                        -- Trailing slashes/newlines from mobile keyboards would
+                        -- otherwise ride along in the POST body, so trim first.
+                        local text = tostring(tb.Text or ""):match("^%s*(.-)%s*$")
+                        if text == "" then return end
                         tb.Text = ""
                         if o.OnSend then task.spawn(o.OnSend, text) end
                     end

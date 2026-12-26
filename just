@@ -3073,22 +3073,27 @@ function Library:CreateWindow(cfg)
                         end
                     end
 
-                    -- Input row: one accent-glass bar that owns both the text box
-                    -- and the Send button, so the two can never drift apart or
-                    -- overlap. It is tall enough for the menu's type to breathe.
-                    local sendW = 70
+                    -- Input row: one bar pinned to the bottom of the board that
+                    -- owns both the text box and the Send button, so the two can
+                    -- never drift apart or overlap. A pure glass wash (14% accent)
+                    -- was too faint to read as a text field against the dark panel,
+                    -- so the bar now sits on a solid dark base with a visible accent
+                    -- rim and a filled Send button, and carries an explicit ZIndex
+                    -- that keeps it above the transcript.
+                    local sendW = 72
                     local bar = New("Frame", {
-                        Size = UDim2.new(1, 0, 0, inputH), Position = UDim2.new(0, 0, 1, -inputH), Parent = r,
-                    }, { Corner(12) })
-                    glassControl(bar, 12)
+                        Size = UDim2.new(1, 0, 0, inputH), Position = UDim2.new(0, 0, 1, -inputH),
+                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1,
+                        BorderSizePixel = 0, ZIndex = 6, Parent = r,
+                    }, { Corner(10), Stroke(Theme.Accent, 0.4) })
                     local sendBtn = New("TextButton", {
                         Size = UDim2.new(0, sendW, 1, -8), Position = UDim2.new(1, -4, 0, 4),
-                        AutoButtonColor = false, Text = "Send", Font = Theme.FontBold,
-                        TextSize = Theme.TextSize - 2, TextColor3 = Theme.Text, Parent = bar,
-                    }, { Corner(10) })
-                    glassControl(sendBtn, 10)
+                        AutoButtonColor = false, Text = "Send", Font = Theme.FontBold, ZIndex = 7,
+                        TextSize = math.max(12, Theme.TextSize - 4), TextColor3 = Theme.Text,
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.15, Parent = bar,
+                    }, { Corner(8) })
                     tb = New("TextBox", {
-                        Size = UDim2.new(1, -(sendW + 22), 1, 0), Position = UDim2.fromOffset(12, 0),
+                        Size = UDim2.new(1, -(sendW + 20), 1, 0), Position = UDim2.fromOffset(12, 0), ZIndex = 7,
                         BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
                         PlaceholderText = o.Placeholder or "Type a message...",
                         Font = Theme.Font, TextSize = Theme.TextSize - 2, TextColor3 = Theme.Text,
@@ -3134,8 +3139,8 @@ function Library:CreateWindow(cfg)
                         if o.OnSend then task.spawn(o.OnSend, text) end
                     end
                     tb.FocusLost:Connect(function(enter) if enter then send() end end)
-                    sendBtn.MouseEnter:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.66 }) end)
-                    sendBtn.MouseLeave:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.86 }) end)
+                    sendBtn.MouseEnter:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.02 }) end)
+                    sendBtn.MouseLeave:Connect(function() Tween(sendBtn, .15, { BackgroundTransparency = 0.15 }) end)
                     sendBtn.MouseButton1Click:Connect(send)
 
                     local obj = {}
